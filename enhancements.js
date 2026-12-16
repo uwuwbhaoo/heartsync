@@ -2,6 +2,143 @@
   'use strict';
 
   // ===========================================================================
+  // ESTAFET OTOMATIS 1-KLIK UNTUK TEBAK BALIK (REVERSE GUESS HANDOFF)
+  // ===========================================================================
+  let autoPromptShownForUrl = '';
+
+  function findReverseGuessButton() {
+    return [...document.querySelectorAll('button')].find(
+      (b) => b.offsetParent !== null && /giliran\s+.+?\s+tebak\s+.+/i.test(b.innerText || '')
+    ) || null;
+  }
+
+  function findShareReportButton() {
+    return [...document.querySelectorAll('button')].find(
+      (b) => b.offsetParent !== null && /salin\s*link\s*rapor|bagikan\s*rapor|salin\s*tautan/i.test(b.innerText || '')
+    ) || null;
+  }
+
+  async function triggerOneTapWhatsAppHandoff(info, reverseBtn) {
+    // Pastikan tombol salin link rapor ditekan sekali agar URL terbaru tersalin/terbentuk
+    const shareBtn = findShareReportButton();
+    if (shareBtn) {
+      shareBtn.click();
+      await new Promise((r) => setTimeout(r, 120));
+    }
+
+    let shareUrl = window.location.href;
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (clipText && /https?:\/\/.+heartsync/i.test(clipText)) {
+        const match = clipText.match(/https?:\/\/[^\s]+/);
+        if (match) shareUrl = match[0];
+      }
+    } catch {}
+
+    // Tambahkan penanda ?turn=p1 agar saat dibuka Pemain 1 langsung muncul pop-up tebak balik
+    try {
+      const u = new URL(shareUrl);
+      u.searchParams.set('turn', 'p1');
+      shareUrl = u.toString();
+    } catch {}
+
+    const msg = `Aku udah selesai jawab & nebak jawabanmu di HeartSync (${info.chapterTitle})! 💖\n\nSekarang giliran kamu nebak jawaban aku di link ini ya:\n${shareUrl}`;
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(msg).catch(() => {});
+    }
+
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(waUrl, '_blank', 'noopener');
+  }
+
+  function showDirectReverseGuessPopup(info, reverseBtn) {
+    if (document.getElementById('hs-ext-reverse-modal')) return;
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hs-ext-reverse-modal';
+    backdrop.className = 'hs-ext-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="hs-ext-name-modal" role="dialog" aria-modal="true">
+        <div style="font-size:2.2rem;margin-bottom:6px;">🎯</div>
+        <div style="font-size:1.15rem;font-weight:800;color:#fbcfe8;">
+          Giliran ${escapeHtml(info.p1)} Tebak Jawaban ${escapeHtml(info.p2)}!
+        </div>
+        <div style="font-size:0.86rem;color:#e2e8f0;margin:10px 0 18px;line-height:1.5;">
+          ${escapeHtml(info.p2)} sudah selesai menebak jawabanmu. Sekarang giliranmu menebak pilihan ${escapeHtml(info.p2)} untuk membuka skor akhir 2 arah!
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;">
+          <button type="button" class="hs-ext-nav-btn" id="hs-rev-later">Lihat Rapor Dulu</button>
+          <button type="button" class="hs-ext-guess-now-btn" id="hs-rev-start">Mulai Tebak Sekarang →</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(backdrop);
+
+    backdrop.querySelector('#hs-rev-later').addEventListener('click', () => backdrop.remove());
+    backdrop.querySelector('#hs-rev-start').addEventListener('click', () => {
+      backdrop.remove();
+      reverseBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      reverseBtn.click();
+    });
+  }
+
+  function renderHandoffBanner(anchorParent) {
+    const reverseBtn = findReverseGuessButton();
+    const existing = document.getElementById('hs-ext-handoff-card');
+
+    // Jika tombol "Giliran P1 Tebak P2" sudah tidak ada (berarti kedua arah sudah selesai)
+    if (!reverseBtn) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const info = parseReportOverview();
+    const isP1TurnLink = /[?&]turn=p1\b/.test(window.location.href);
+
+    // Jika dibuka dari tautan balasan (?turn=p1), langsung tampilkan pop-up Mulai Tebak
+    if (isP1TurnLink && autoPromptShownForUrl !== window.location.href) {
+      autoPromptShownForUrl = window.location.href;
+      setTimeout(() => showDirectReverseGuessPopup(info, reverseBtn), 250);
+    }
+
+    const card = existing || document.createElement('div');
+    card.id = 'hs-ext-handoff-card';
+    card.className = 'hs-ext-handoff-card';
+
+    if (isP1TurnLink) {
+      card.innerHTML = `
+        <div class="hs-ext-handoff-title">🎯 Giliran Kamu (${escapeHtml(info.p1)}) Menebak Jawaban ${escapeHtml(info.p2)}!</div>
+        <div class="hs-ext-handoff-desc">
+          Klik tombol di bawah untuk langsung menebak pilihan ${escapeHtml(info.p2)} dan melihat hasil akhir 2 arah.
+        </div>
+        <div class="hs-ext-handoff-actions">
+          <button type="button" class="hs-ext-guess-now-btn" id="hs-handoff-guess">🎯 Mulai Tebak Jawaban ${escapeHtml(info.p2)} →</button>
+        </div>
+      `;
+      card.querySelector('#hs-handoff-guess').addEventListener('click', () => reverseBtn.click());
+    } else {
+      card.innerHTML = `
+        <div class="hs-ext-handoff-title">💌 Langkah Terakhir: Giliran ${escapeHtml(info.p1)} Tebak Balik!</div>
+        <div class="hs-ext-handoff-desc">
+          Jawabanmu sudah tersimpan di link rapor. Kirim balik ke <b>${escapeHtml(info.p1)}</b> lewat WhatsApp dalam 1 klik supaya dia bisa menebak jawabanmu!
+        </div>
+        <div class="hs-ext-handoff-actions">
+          <button type="button" class="hs-ext-wa-btn" id="hs-handoff-wa">📲 Kirim Link Tebak Balik ke WhatsApp</button>
+          <button type="button" class="hs-ext-nav-btn" style="flex:0 1 auto;padding:12px 16px;" id="hs-handoff-local">Main Bergantian di HP Ini</button>
+        </div>
+      `;
+      card.querySelector('#hs-handoff-wa').addEventListener('click', () => triggerOneTapWhatsAppHandoff(info, reverseBtn));
+      card.querySelector('#hs-handoff-local').addEventListener('click', () => reverseBtn.click());
+    }
+
+    if (!existing && anchorParent) {
+      anchorParent.prepend(card);
+    }
+  }
+
+  // ===========================================================================
   // WAJIB ISI NAMA SEBELUM MEMILIH BABAK / MEMULAI SESI
   // ===========================================================================
   function findVisibleNameInput() {
@@ -221,6 +358,8 @@
     }
     localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(notes));
     renderPrintableNotesSection();
+      const reportContainer = document.getElementById('hs-ext-report-bar')?.parentElement;
+      if (reportContainer) renderHandoffBanner(reportContainer);
   }
 
   function hashText(str) {
@@ -854,6 +993,8 @@
       }
 
       renderPrintableNotesSection();
+      const reportContainer = document.getElementById('hs-ext-report-bar')?.parentElement;
+      if (reportContainer) renderHandoffBanner(reportContainer);
       const reportBar = document.getElementById('hs-ext-report-bar');
       if (reportBar && reportBar.parentElement) {
         renderCumulativePanel(reportBar.parentElement);

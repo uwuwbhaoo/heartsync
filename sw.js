@@ -1,4 +1,4 @@
-const CACHE_NAME = 'heartsync-pwa-v2.4';
+const CACHE_NAME = 'heartsync-pwa-v2.5';
 const CORE_ASSETS = [
   './',
   './index.html',
