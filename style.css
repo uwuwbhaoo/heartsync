@@ -1741,3 +1741,10 @@ textarea:focus {
     margin-top: 44px;
   }
 }
+
+@media print {
+  .pdf-box, .pdf-sign-grid, .pdf-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -1,9 +1,10 @@
 /* ==========================================================================
-   HeartSync v2.0 — Core Engine (UI Layout v2, Compact URL v3 Codec,
-   Fixed Empathy Reciprocity, Red Lines Veto, Mental Load, Radar Chart & PDF)
+   HeartSync v2.8 — Core Engine (Synced Share URLs, Master 254-Q Store,
+   Dynamic Sub-Cluster Radar, Singleton Audio, Compact Codec & Full A4 PDF)
    ========================================================================== */
 
 const STORAGE_KEY = "heartsync_v2_autosave";
+const MASTER_STORAGE_KEY = "heartsync_master_v28";
 
 const HEART_MASK = [
   [0,1,1,0,0,0,1,1,0],
@@ -30,28 +31,36 @@ const APP_STATE = {
   qIndex: 0,
   empathyIndex: 0,
   empathyIds: [],
-  handoffMode: "p2_main", // p2_main | p1_empathy
+  handoffMode: "p2_main",
   reviewFilter: "all",
+  isMasterView: false,
   lastEval: null
 };
 
-// ---------- Audio Feedback ----------
+// ---------- Singleton Audio Feedback ----------
+let sharedAudioCtx = null;
+
 function playTone(freq = 520, duration = 0.06) {
   if (!APP_STATE.soundOn) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    const osc = sharedAudioCtx.createOscillator();
+    const gain = sharedAudioCtx.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(0.045, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+    osc.frequency.setValueAtTime(freq, sharedAudioCtx.currentTime);
+    gain.gain.setValueAtTime(0.045, sharedAudioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, sharedAudioCtx.currentTime + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(sharedAudioCtx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + duration);
+    osc.stop(sharedAudioCtx.currentTime + duration);
   } catch (e) {}
 }
 
@@ -92,7 +101,7 @@ function pickEmpathyQuestions(deckQuestions) {
   return picks;
 }
 
-// ---------- Compact Positional Codec v3 + Backward Compatible v2 ----------
+// ---------- Compact Positional Codec v3 (with Ultra-Compact Ranking) ----------
 function serializeAnswersCompact(deckId, ansMap) {
   const qs = getDeckQuestions(deckId);
   return qs.map(q => {
@@ -102,6 +111,8 @@ function serializeAnswersCompact(deckId, ansMap) {
       return `${v.att ?? "_"}${v.weight ?? "K"}`;
     }
     if (q.type === "ranking" && Array.isArray(v)) {
+      const idxs = v.map(id => q.items.findIndex(it => it.id === id));
+      if (idxs.every(i => i >= 0 && i < 10)) return idxs.join("");
       return v.join(".");
     }
     if (q.type === "slider100" && Array.isArray(v)) {
@@ -122,7 +133,11 @@ function deserializeAnswersCompact(deckId, compactStr) {
     if (q.type === "dealbreaker") {
       out[q.id] = { att: tok[0], weight: tok[1] || "K" };
     } else if (q.type === "ranking") {
-      out[q.id] = tok.split(".");
+      if (!tok.includes(".") && /^\d+$/.test(tok)) {
+        out[q.id] = tok.split("").map(ch => q.items[Number(ch)]?.id).filter(Boolean);
+      } else {
+        out[q.id] = tok.split(".");
+      }
     } else if (q.type === "slider100") {
       out[q.id] = tok.split("-").map(Number);
     } else {
@@ -186,7 +201,7 @@ function decodePayload(rawInput) {
   }
 }
 
-function buildSessionUrl(includeP2 = false) {
+function buildSessionUrl(includeP2 = false, withP1Turn = false) {
   const payload = {
     v: 3,
     d: APP_STATE.deckId,
@@ -196,17 +211,26 @@ function buildSessionUrl(includeP2 = false) {
   if (includeP2) {
     payload.p2 = APP_STATE.p2Name || "Pemain 2";
     payload.c2 = serializeAnswersCompact(APP_STATE.deckId, APP_STATE.p2Answers);
-    if (Object.keys(APP_STATE.p2Guesses).length > 0) payload.g2 = APP_STATE.p2Guesses;
-    if (Object.keys(APP_STATE.p1Guesses).length > 0) payload.g1 = APP_STATE.p1Guesses;
+    if (Object.keys(APP_STATE.p2Guesses || {}).length > 0) payload.g2 = APP_STATE.p2Guesses;
+    if (Object.keys(APP_STATE.p1Guesses || {}).length > 0) payload.g1 = APP_STATE.p1Guesses;
   }
   const encoded = encodePayload(payload);
   const baseUrl = window.location.origin && window.location.origin !== "null"
     ? window.location.origin + window.location.pathname
     : window.location.href.split("?")[0].split("#")[0];
-  return `${baseUrl}?s=${encoded}`;
+  return withP1Turn ? `${baseUrl}?s=${encoded}&turn=p1` : `${baseUrl}?s=${encoded}`;
 }
 
-// ---------- Persistence & Saved Session Management ----------
+function syncReportUrlToBrowser() {
+  try {
+    const currentParams = new URLSearchParams(window.location.search);
+    const keepTurn = currentParams.get("turn") === "p1" && Object.keys(APP_STATE.p1Guesses || {}).length === 0;
+    const syncedUrl = buildSessionUrl(true, keepTurn);
+    window.history.replaceState({}, document.title, syncedUrl);
+  } catch (e) {}
+}
+
+// ---------- Persistence & Master Cumulative Store ----------
 function saveAutoProgress() {
   try {
     const snap = {
@@ -225,6 +249,53 @@ function saveAutoProgress() {
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
     updateSavedBannerVisibility();
+  } catch (e) {}
+}
+
+function saveToMasterStore(ev) {
+  try {
+    if (!ev || !ev.p1Name || !ev.p2Name) return;
+    const pairKey = `${ev.p1Name.trim().toLowerCase()}|${ev.p2Name.trim().toLowerCase()}`;
+    const store = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY) || "{}");
+    if (!store[pairKey]) {
+      store[pairKey] = {
+        p1: ev.p1Name.trim(),
+        p2: ev.p2Name.trim(),
+        p1Answers: {},
+        p2Answers: {},
+        p1Guesses: {},
+        p2Guesses: {},
+        decks: {}
+      };
+    }
+    const entry = store[pairKey];
+    entry.p1 = ev.p1Name.trim();
+    entry.p2 = ev.p2Name.trim();
+
+    Object.entries(APP_STATE.p1Answers || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) entry.p1Answers[k] = v;
+    });
+    Object.entries(APP_STATE.p2Answers || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) entry.p2Answers[k] = v;
+    });
+    Object.entries(APP_STATE.p1Guesses || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) entry.p1Guesses[k] = v;
+    });
+    Object.entries(APP_STATE.p2Guesses || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) entry.p2Guesses[k] = v;
+    });
+
+    if (!APP_STATE.isMasterView && Number(APP_STATE.deckId) !== 0) {
+      const deckMeta = DECKS_META.find(d => d.id === Number(APP_STATE.deckId));
+      entry.decks[APP_STATE.deckId] = {
+        id: Number(APP_STATE.deckId),
+        title: deckMeta ? deckMeta.title : `Babak ${APP_STATE.deckId}`,
+        score: ev.overallPct,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(store));
   } catch (e) {}
 }
 
@@ -261,7 +332,7 @@ function switchScreen(screenId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-// ---------- Home Rendering (Decks Grid & Hero Mini Heart) ----------
+// ---------- Home Rendering ----------
 function renderHeroMiniHeart() {
   const container = document.getElementById("hero-mini-heart");
   if (!container) return;
@@ -303,6 +374,7 @@ function applyIncomingPayload(data) {
   APP_STATE.deckId = Number(data.d ?? 1);
   APP_STATE.p1Name = data.p1 || "Pemain 1";
   APP_STATE.p1Answers = data.a1 || {};
+  APP_STATE.isMasterView = false;
 
   if (data.a2 && Object.keys(data.a2).length > 0) {
     APP_STATE.p2Name = data.p2 || "Pemain 2";
@@ -1064,6 +1136,7 @@ function evaluateCoupleSession() {
     p1Name,
     p2Name,
     overallPct,
+    scoredCount,
     countPink,
     countPurple,
     countBlue,
@@ -1100,6 +1173,7 @@ function evaluateEmpathyRounds(p1Name, p2Name) {
       const rawGuess = guessesObj[id];
       const rawTarget = targetAnswersObj[id];
       const rawGuesser = guesserAnswersObj[id];
+      if (rawTarget === undefined || rawTarget === null) return;
 
       const guessAtt = normalizeAttitude(rawGuess);
       const actualTargetAtt = normalizeAttitude(rawTarget);
@@ -1107,7 +1181,6 @@ function evaluateEmpathyRounds(p1Name, p2Name) {
 
       const isGuessRight = guessAtt === actualTargetAtt;
 
-      // Reciprocal check for mental_load (P1="A" & P2="C" means both agree P1 owns it)
       let isActualSame = actualGuesserAtt === actualTargetAtt;
       if (q.type === "mental_load") {
         isActualSame =
@@ -1131,13 +1204,14 @@ function evaluateEmpathyRounds(p1Name, p2Name) {
       });
     });
 
+    if (items.length === 0) return null;
     return {
       guesserRole,
       guesserName,
       targetName,
-      accuracyPct: ids.length > 0 ? Math.round((correct / ids.length) * 100) : 0,
+      accuracyPct: Math.round((correct / items.length) * 100),
       correct,
-      total: ids.length,
+      total: items.length,
       quadrants,
       items
     };
@@ -1154,10 +1228,17 @@ function renderFullReport() {
   const ev = evaluateCoupleSession();
   APP_STATE.lastEval = ev;
 
+  if (!APP_STATE.isMasterView) {
+    syncReportUrlToBrowser();
+  }
+  saveToMasterStore(ev);
+
   const deckMeta = DECKS_META.find(d => d.id === APP_STATE.deckId) || DECKS_META[0];
   const todayStr = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 
-  document.getElementById("report-deck-badge").textContent = deckMeta.title;
+  document.getElementById("report-deck-badge").textContent = APP_STATE.isMasterView
+    ? `Rapor Gabungan Lintas Babak (${ev.scoredCount} / ${QUESTIONS_DB.length} Soal Terjawab)`
+    : deckMeta.title;
   document.getElementById("report-date-label").textContent = todayStr;
   document.getElementById("rep-p1").textContent = ev.p1Name;
   document.getElementById("rep-p2").textContent = ev.p2Name;
@@ -1315,7 +1396,7 @@ function renderHighlights(ev) {
           <span style="color:#065f46;font-weight:600;">Sepakat: ${escapeHtml(it.p1Text)}</span>
         </li>
       `).join("")
-    : `<li>Belum ada butir yang selaras penuh pada babak ini.</li>`;
+    : `<li>Belum ada butir yang selaras penuh pada sesi ini.</li>`;
 
   deepList.innerHTML = gaps.length > 0
     ? gaps.map(it => `
@@ -1335,17 +1416,16 @@ function renderHeartMosaic(ev) {
 
   const activeItems = ev.evaluatedItems.filter(i => i.status !== "skipped");
   const pool = activeItems.length > 0 ? activeItems : ev.evaluatedItems;
-  const maxTiles = 46;
+  if (pool.length === 0) return;
 
-  // Prioritize Red Line and Clash items when Marathon mode exceeds 46 tiles
+  const maxTiles = 46;
   let selectedTiles = pool;
   if (pool.length > maxTiles) {
     const severityRank = { redline: 0, clash: 1, compromise: 2, aligned: 3, skipped: 4 };
-    const prioritized = [...pool]
+    selectedTiles = [...pool]
       .sort((a, b) => (severityRank[a.status] ?? 3) - (severityRank[b.status] ?? 3))
       .slice(0, maxTiles)
       .sort((a, b) => a.q.id - b.q.id);
-    selectedTiles = prioritized;
   }
 
   let tileCounter = 0;
@@ -1383,13 +1463,35 @@ function renderHeartMosaic(ev) {
 
 function renderRadarChart(ev) {
   const box = document.getElementById("radar-chart-container");
-  const entries = Object.entries(ev.categoryStats)
+  let entries = Object.entries(ev.categoryStats)
     .filter(([, st]) => st.count > 0)
     .map(([cat, st]) => ({
-      label: cat.split(":")[0].split("&")[0].trim().slice(0, 18),
+      label: cat.split(":")[0].split("&")[0].trim().slice(0, 17),
       pct: Math.round(st.sum / st.count)
     }))
-    .slice(0, 8);
+    .slice(0, 10);
+
+  // Jika babak tunggal hanya punya 1-2 kategori, bentuk 4-5 klaster sub-bagian agar poligon tetap tampil
+  if (entries.length < 3) {
+    const scored = ev.evaluatedItems.filter(i => i.score !== null);
+    if (scored.length >= 4) {
+      const clusterCount = Math.min(5, Math.max(4, Math.floor(scored.length / 4)));
+      const chunkSize = Math.ceil(scored.length / clusterCount);
+      entries = [];
+      for (let c = 0; c < clusterCount; c++) {
+        const slice = scored.slice(c * chunkSize, (c + 1) * chunkSize);
+        if (slice.length > 0) {
+          const avg = Math.round(slice.reduce((acc, x) => acc + x.score, 0) / slice.length);
+          const firstId = slice[0].q.id;
+          const lastId = slice[slice.length - 1].q.id;
+          entries.push({
+            label: `Klaster #${firstId}–${lastId}`,
+            pct: avg
+          });
+        }
+      }
+    }
+  }
 
   if (entries.length < 3) {
     const dim = entries[0] || { label: "Keselarasan", pct: ev.overallPct };
@@ -1397,7 +1499,6 @@ function renderRadarChart(ev) {
       <div style="text-align:center;padding:24px;">
         <div style="font-size:2.4rem;font-family:var(--font-serif);font-weight:700;color:var(--purple-600);">${dim.pct}%</div>
         <div style="font-size:0.86rem;color:var(--ink-secondary);margin-top:4px;">${escapeHtml(dim.label)}</div>
-        <p style="font-size:0.78rem;color:var(--ink-muted);margin-top:8px;">Pilih babak multi-dimensi atau Mode Marathon untuk grafik poligon radar lengkap.</p>
       </div>
     `;
     return;
@@ -1406,7 +1507,7 @@ function renderRadarChart(ev) {
   const size = 310;
   const cx = size / 2;
   const cy = size / 2;
-  const maxR = 96;
+  const maxR = 88;
   const n = entries.length;
   const angleStep = (2 * Math.PI) / n;
 
@@ -1422,13 +1523,13 @@ function renderRadarChart(ev) {
     const a = i * angleStep - Math.PI / 2;
     const x2 = cx + maxR * Math.cos(a);
     const y2 = cy + maxR * Math.sin(a);
-    const lx = cx + (maxR + 24) * Math.cos(a);
-    const ly = cy + (maxR + 24) * Math.sin(a);
+    const lx = cx + (maxR + 22) * Math.cos(a);
+    const ly = cy + (maxR + 22) * Math.sin(a);
     const anchor = Math.cos(a) > 0.25 ? "start" : (Math.cos(a) < -0.25 ? "end" : "middle");
     return `
       <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="rgba(92,69,80,0.15)" stroke-width="1" />
       <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" dominant-baseline="central"
-        font-family="Plus Jakarta Sans, sans-serif" font-size="9.5" font-weight="700" fill="#5c4550">
+        font-family="Plus Jakarta Sans, sans-serif" font-size="9.2" font-weight="700" fill="#5c4550">
         ${escapeHtml(e.label)} (${e.pct}%)
       </text>
     `;
@@ -1447,7 +1548,7 @@ function renderRadarChart(ev) {
   }).join("");
 
   box.innerHTML = `
-    <svg width="100%" height="310" viewBox="0 0 ${size} ${size}" style="max-width:340px;overflow:visible;">
+    <svg width="100%" height="310" viewBox="-32 -12 374 334" style="max-width:360px;overflow:visible;">
       ${rings}
       ${axes}
       <polygon points="${dataPts}" fill="rgba(225, 29, 104, 0.22)" stroke="#e11d68" stroke-width="2.2" />
@@ -1895,11 +1996,15 @@ function renderComparisonList(ev, filter) {
   }).join("");
 }
 
-// ---------- Editorial A4 PDF Print Dossier ----------
+// ---------- Complete Editorial A4 PDF Print Dossier ----------
 function buildPrintDossier(ev) {
+  if (!ev) return;
   const sheet = document.getElementById("pdf-print-sheet");
   const deckMeta = DECKS_META.find(d => d.id === APP_STATE.deckId) || DECKS_META[0];
   const today = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+  const headerTitle = APP_STATE.isMasterView
+    ? `Rapor Gabungan Lintas Babak (${ev.scoredCount} / ${QUESTIONS_DB.length} Soal)`
+    : deckMeta.title;
 
   const redLineHtml = ev.redLineClashes.length > 0
     ? `<div class="pdf-box" style="border-color:#dc2626;background:#fef2f2;">
@@ -1925,15 +2030,67 @@ function buildPrintDossier(ev) {
        </div>`
     : "";
 
-  const topGaps = ev.evaluatedItems.filter(i => ["redline", "clash", "compromise"].includes(i.status)).slice(0, 14);
+  let mentalLoadHtml = "";
+  if (ev.mentalLoadItems.length > 0) {
+    const total = ev.mentalLoadItems.length;
+    let p1Own = 0, p2Own = 0, shared = 0;
+    ev.mentalLoadItems.forEach(it => {
+      if (it.v1 === "A") p1Own += 0.5; else if (it.v1 === "B") shared += 0.5; else if (it.v1 === "C") p2Own += 0.5;
+      if (it.v2 === "A") p2Own += 0.5; else if (it.v2 === "B") shared += 0.5; else if (it.v2 === "C") p1Own += 0.5;
+    });
+    const p1Pct = Math.round((p1Own / total) * 100);
+    const sharedPct = Math.round((shared / total) * 100);
+    const p2Pct = Math.max(0, 100 - p1Pct - sharedPct);
+    mentalLoadHtml = `
+      <div class="pdf-box" style="font-size:8.4pt;">
+        <strong>🧠 Audit Pembagian Mental Load Rumah Tangga:</strong>
+        <div style="margin-top:4px;">
+          ${escapeHtml(ev.p1Name)}: <strong>${p1Pct}%</strong> · Bagi Rata: <strong>${sharedPct}%</strong> · ${escapeHtml(ev.p2Name)}: <strong>${p2Pct}%</strong>
+        </div>
+      </div>
+    `;
+  }
+
+  let slidersHtml = "";
+  if (ev.sliderResults.length > 0) {
+    slidersHtml = `
+      <div class="pdf-box" style="font-size:8.3pt;">
+        <strong>🎛️ Simulasi Alokasi 100% (Anggaran Gaji &amp; Waktu Weekend):</strong>
+        ${ev.sliderResults.map(sr => `
+          <div style="margin-top:6px;">
+            <em>${escapeHtml(sr.q.category)} (Selaras ${sr.simPct}%):</em>
+            ${sr.q.buckets.map((b, i) => `${escapeHtml(b.label.split(" ")[0])} (${sr.s1[i]}% vs ${sr.s2[i]}%)`).join(" · ")}
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  let notesHtml = "";
+  try {
+    const notesMap = JSON.parse(localStorage.getItem("heartsync_notes_v1") || "{}");
+    const notedItems = ev.evaluatedItems.filter(it => notesMap[`q_${it.q.id}`]);
+    if (notedItems.length > 0) {
+      notesHtml = `
+        <div class="pdf-box" style="font-size:8.4pt;background:#fff5f8;">
+          <strong>📝 Catatan Kesepakatan Date Night (${notedItems.length} Poin):</strong>
+          <ul style="margin:5px 0 0 18px;">
+            ${notedItems.map(it => `<li><strong>#${it.q.id} (${escapeHtml(it.q.category)}):</strong> ${escapeHtml(notesMap[`q_${it.q.id}`])}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }
+  } catch (e) {}
+
+  const topGaps = ev.evaluatedItems.filter(i => ["redline", "clash", "compromise"].includes(i.status));
 
   sheet.innerHTML = `
     <div class="pdf-page">
       <div class="pdf-header">
         <div>
-          <div style="font-size:8.5pt;text-transform:uppercase;letter-spacing:0.08em;color:#8c737f;">HeartSync v2.0 · Couple Compatibility Dossier</div>
+          <div style="font-size:8.5pt;text-transform:uppercase;letter-spacing:0.08em;color:#8c737f;">HeartSync v2.8 · Couple Compatibility Dossier</div>
           <div class="pdf-title">${escapeHtml(ev.p1Name)} &amp; ${escapeHtml(ev.p2Name)}</div>
-          <div style="font-size:9pt;color:#5c4550;">${escapeHtml(deckMeta.title)}</div>
+          <div style="font-size:9pt;color:#5c4550;">${escapeHtml(headerTitle)}</div>
         </div>
         <div style="text-align:right;">
           <div style="font-size:24pt;font-weight:800;color:#e11d68;">${ev.overallPct}%</div>
@@ -1943,6 +2100,9 @@ function buildPrintDossier(ev) {
 
       ${redLineHtml}
       ${empathyHtml}
+      ${mentalLoadHtml}
+      ${slidersHtml}
+      ${notesHtml}
 
       <div class="pdf-box">
         <strong>📊 Keselarasan Per Dimensi</strong>
@@ -1955,7 +2115,7 @@ function buildPrintDossier(ev) {
       </div>
 
       <div class="pdf-box">
-        <strong>☕ Agenda Deep Talk Prioritas (Butir dengan Selisih Pandangan)</strong>
+        <strong>☕ Agenda Deep Talk Prioritas (${topGaps.length} Butir dengan Selisih Pandangan)</strong>
         <table class="pdf-table" style="margin-top:6px;">
           <thead>
             <tr>
@@ -1988,7 +2148,52 @@ function buildPrintDossier(ev) {
 
 // ---------- Public Controller (`window.app`) ----------
 const app = {
+  getState() {
+    return APP_STATE;
+  },
+
+  getEval() {
+    return APP_STATE.lastEval || evaluateCoupleSession();
+  },
+
+  getReportShareUrl(withP1Turn = false) {
+    return buildSessionUrl(true, withP1Turn);
+  },
+
+  refreshPrintDossier() {
+    if (APP_STATE.lastEval) {
+      buildPrintDossier(APP_STATE.lastEval);
+    }
+  },
+
+  openMasterReport(pairKey) {
+    try {
+      const store = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY) || "{}");
+      const target = pairKey ? store[pairKey] : Object.values(store).pop();
+      if (!target) {
+        showToast("⚠️ Belum ada data lintas babak tersimpan.");
+        return;
+      }
+      APP_STATE.deckId = 0;
+      APP_STATE.isMasterView = true;
+      APP_STATE.p1Name = target.p1 || "Pemain 1";
+      APP_STATE.p2Name = target.p2 || "Pemain 2";
+      APP_STATE.p1Answers = { ...(target.p1Answers || {}) };
+      APP_STATE.p2Answers = { ...(target.p2Answers || {}) };
+      APP_STATE.p1Guesses = { ...(target.p1Guesses || {}) };
+      APP_STATE.p2Guesses = { ...(target.p2Guesses || {}) };
+      APP_STATE.phase = "report";
+      APP_STATE.reviewFilter = "all";
+      renderFullReport();
+      switchScreen("screen-report");
+      showToast("🏆 Membuka Rapor Gabungan Lintas Babak!");
+    } catch (e) {
+      showToast("⚠️ Gagal memuat rapor gabungan.");
+    }
+  },
+
   goHome() {
+    APP_STATE.isMasterView = false;
     switchScreen("screen-home");
     updateSavedBannerVisibility();
   },
@@ -2026,6 +2231,7 @@ const app = {
     const passPlay = document.getElementById("pass-and-play-toggle").checked;
 
     APP_STATE.deckId = Number(deckId);
+    APP_STATE.isMasterView = false;
     APP_STATE.p1Name = p1;
     APP_STATE.p2Name = passPlay ? "Pemain 2" : "";
     APP_STATE.passAndPlay = passPlay;
@@ -2047,6 +2253,7 @@ const app = {
   startPlayer2Quiz() {
     const p2 = document.getElementById("p2-name-input").value.trim() || "Pemain 2";
     APP_STATE.p2Name = p2;
+    APP_STATE.isMasterView = false;
     APP_STATE.p2Answers = {};
     APP_STATE.p2Guesses = {};
     APP_STATE.p1Guesses = {};
@@ -2085,7 +2292,7 @@ const app = {
     }
 
     if (ctx.store[q.id] === undefined) {
-      ctx.store[q.id] = null; // Explicitly mark as skipped without fabricating fake answers
+      ctx.store[q.id] = null;
       showToast("⏭️ Pertanyaan dilewati");
     }
     advanceQuestion();
@@ -2138,7 +2345,7 @@ const app = {
   },
 
   copyFinalReportLink() {
-    const url = buildSessionUrl(true);
+    const url = buildSessionUrl(true, false);
     navigator.clipboard?.writeText(url);
     showToast("🔗 Link rapor lengkap berhasil disalin!");
   },
@@ -2153,6 +2360,7 @@ const app = {
   },
 
   exportPDF() {
+    if (APP_STATE.lastEval) buildPrintDossier(APP_STATE.lastEval);
     window.print();
   },
 
@@ -2169,6 +2377,7 @@ const app = {
       if (!saved) return;
       const parsed = JSON.parse(saved);
       Object.assign(APP_STATE, parsed);
+      APP_STATE.isMasterView = false;
       if (APP_STATE.phase === "report") {
         renderFullReport();
         switchScreen("screen-report");
@@ -2193,6 +2402,7 @@ const app = {
     Object.assign(APP_STATE, {
       deckId: 1,
       passAndPlay: false,
+      isMasterView: false,
       p1Name: "",
       p2Name: "",
       p1Answers: {},
