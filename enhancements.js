@@ -174,6 +174,23 @@
     return cachedReportItems;
   }
 
+  function drawHeart(ctx, x, y, size, color, rotation = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.beginPath();
+    const topCurveHeight = size * 0.3;
+    ctx.moveTo(0, topCurveHeight);
+    ctx.bezierCurveTo(0, 0, -size / 2, 0, -size / 2, topCurveHeight);
+    ctx.bezierCurveTo(-size / 2, (size + topCurveHeight) / 2, 0, (size + topCurveHeight) / 1.15, 0, size);
+    ctx.bezierCurveTo(0, (size + topCurveHeight) / 1.15, size / 2, (size + topCurveHeight) / 2, size / 2, topCurveHeight);
+    ctx.bezierCurveTo(size / 2, 0, 0, 0, 0, topCurveHeight);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+  }
+
   function downloadScoreCardPng() {
     const info = parseReportOverview();
     const items = scrapeComparisonItems();
@@ -186,112 +203,198 @@
     canvas.height = 1920;
     const ctx = canvas.getContext('2d');
 
+    // 1. Rich Romantic Pink Gradient Background
     const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1920);
-    bgGrad.addColorStop(0, '#0f172a');
-    bgGrad.addColorStop(0.5, '#1e1b4b');
-    bgGrad.addColorStop(1, '#3b0764');
+    bgGrad.addColorStop(0, '#4c0519');    // Deep Rose Wine
+    bgGrad.addColorStop(0.32, '#9d174d'); // Rich Berry Pink
+    bgGrad.addColorStop(0.68, '#db2777'); // Vibrant Romantic Pink
+    bgGrad.addColorStop(1, '#f472b6');    // Soft Blush Pink
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 1080, 1920);
 
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.14)';
-    ctx.beginPath();
-    ctx.arc(880, 320, 340, 0, Math.PI * 2);
+    // 2. Soft Bokeh Glow Orbs
+    const glows = [
+      { x: 180, y: 260, r: 340, c: 'rgba(255, 228, 230, 0.22)' },
+      { x: 920, y: 540, r: 380, c: 'rgba(251, 207, 232, 0.24)' },
+      { x: 240, y: 1460, r: 420, c: 'rgba(131, 24, 67, 0.28)' },
+      { x: 860, y: 1720, r: 320, c: 'rgba(255, 241, 242, 0.26)' }
+    ];
+    glows.forEach((g) => {
+      const rg = ctx.createRadialGradient(g.x, g.y, 10, g.x, g.y, g.r);
+      rg.addColorStop(0, g.c);
+      rg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 3. Floating Decorative Hearts Pattern
+    const bgHearts = [
+      { x: 135, y: 175, s: 46, c: 'rgba(255, 241, 242, 0.24)', r: -0.25 },
+      { x: 945, y: 210, s: 58, c: 'rgba(251, 207, 232, 0.26)', r: 0.28 },
+      { x: 110, y: 690, s: 34, c: 'rgba(255, 255, 255, 0.20)', r: -0.18 },
+      { x: 965, y: 840, s: 44, c: 'rgba(255, 228, 230, 0.24)', r: 0.22 },
+      { x: 150, y: 1210, s: 52, c: 'rgba(255, 241, 242, 0.20)', r: -0.3 },
+      { x: 930, y: 1320, s: 36, c: 'rgba(255, 255, 255, 0.22)', r: 0.15 },
+      { x: 185, y: 1765, s: 48, c: 'rgba(255, 255, 255, 0.25)', r: -0.2 },
+      { x: 895, y: 1750, s: 54, c: 'rgba(255, 228, 230, 0.28)', r: 0.24 }
+    ];
+    bgHearts.forEach((h) => drawHeart(ctx, h.x, h.y, h.s, h.c, h.r));
+
+    // 4. Glassmorphism Main Card Container
+    ctx.fillStyle = 'rgba(255, 241, 242, 0.13)';
+    roundRect(ctx, 68, 110, 944, 1700, 56);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
-    ctx.beginPath();
-    ctx.arc(200, 1580, 380, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(244, 114, 182, 0.45)';
+    ctx.strokeStyle = 'rgba(255, 228, 230, 0.65)';
     ctx.lineWidth = 4;
-    roundRect(ctx, 72, 96, 936, 1728, 48);
+    roundRect(ctx, 68, 110, 944, 1700, 56);
     ctx.stroke();
 
-    ctx.fillStyle = '#f472b6';
-    ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+    // Inner Delicate Border
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, 88, 130, 904, 1660, 44);
+    ctx.stroke();
+
+    // 5. Top Crown Heart Emblem
+    drawHeart(ctx, 540, 158, 56, '#ffe4e6', 0);
+
+    // Header Label
+    ctx.fillStyle = '#ffe4e6';
+    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('HEARTSYNC  •  COUPLE COMPATIBILITY', 540, 210);
+    ctx.fillText('HEARTSYNC  •  LOVE COMPATIBILITY', 540, 265);
 
+    // Couple Names with Center Heart Icon
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${info.p1}  ♥  ${info.p2}`, 540, 330);
+    ctx.font = 'bold 62px system-ui, -apple-system, sans-serif';
+    const pairText = `${info.p1}   ♥   ${info.p2}`;
+    ctx.fillText(pairText, 540, 365);
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '500 32px system-ui, -apple-system, sans-serif';
-    const shortChapter = info.chapterTitle.length > 44 ? info.chapterTitle.slice(0, 44) + '…' : info.chapterTitle;
-    ctx.fillText(shortChapter, 540, 405);
+    // Decorative Divider with Small Hearts
+    ctx.strokeStyle = 'rgba(255, 228, 230, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(230, 412);
+    ctx.lineTo(485, 412);
+    ctx.moveTo(595, 412);
+    ctx.lineTo(850, 412);
+    ctx.stroke();
+    drawHeart(ctx, 540, 398, 26, '#fbcfe8', 0);
 
+    // Chapter Subtitle Pill
+    const shortChapter = info.chapterTitle.length > 42 ? info.chapterTitle.slice(0, 42) + '…' : info.chapterTitle;
+    ctx.fillStyle = 'rgba(76, 5, 25, 0.35)';
+    roundRect(ctx, 165, 445, 750, 62, 31);
+    ctx.fill();
+    ctx.fillStyle = '#fff1f2';
+    ctx.font = '600 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText(shortChapter, 540, 485);
+
+    // 6. Romantic Score Ring with Soft White-Pink Glow
     const cx = 540;
-    const cy = 760;
-    const radius = 230;
+    const cy = 795;
+    const radius = 225;
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    // Outer Aura Ring
+    ctx.strokeStyle = 'rgba(255, 241, 242, 0.18)';
+    ctx.lineWidth = 52;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Base Track
+    ctx.strokeStyle = 'rgba(76, 5, 25, 0.32)';
     ctx.lineWidth = 34;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    const ringGrad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
-    ringGrad.addColorStop(0, '#ec4899');
-    ringGrad.addColorStop(1, '#a855f7');
+    // Active Luminous Gradient Arc
+    const ringGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    ringGrad.addColorStop(0, '#fff1f2');
+    ringGrad.addColorStop(0.5, '#fbcfe8');
+    ringGrad.addColorStop(1, '#fde047');
     ctx.strokeStyle = ringGrad;
     ctx.lineCap = 'round';
+    ctx.lineWidth = 34;
     ctx.beginPath();
     const endAngle = -Math.PI / 2 + (Math.PI * 2 * Math.min(100, Math.max(0, info.score))) / 100;
     ctx.arc(cx, cy, radius, -Math.PI / 2, endAngle);
     ctx.stroke();
 
+    // Watermark Heart Behind Score Number
+    drawHeart(ctx, cx, cy - 115, 230, 'rgba(255, 255, 255, 0.12)', 0);
+
+    // Score Percentage Text
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 136px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${info.score}%`, cx, cy + 38);
+    ctx.font = 'bold 134px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`${info.score}%`, cx, cy + 36);
 
-    ctx.fillStyle = '#f9a8d4';
-    ctx.font = '600 30px system-ui, -apple-system, sans-serif';
-    ctx.fillText('SKOR KECOCOKAN', cx, cy + 102);
+    ctx.fillStyle = '#ffe4e6';
+    ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText('TINGKAT KECOCOKAN', cx, cy + 98);
 
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.22)';
-    roundRect(ctx, 190, 1070, 700, 88, 44);
+    // 7. Archetype Ribbon Badge
+    ctx.fillStyle = '#fff1f2';
+    roundRect(ctx, 180, 1085, 720, 92, 46);
     ctx.fill();
-    ctx.fillStyle = '#fbcfe8';
-    ctx.font = 'bold 36px system-ui, -apple-system, sans-serif';
-    ctx.fillText(info.archetype, 540, 1126);
 
+    drawHeart(ctx, 235, 1116, 30, '#e11d48', -0.15);
+    drawHeart(ctx, 845, 1116, 30, '#e11d48', 0.15);
+
+    ctx.fillStyle = '#9d174d';
+    ctx.font = 'bold 36px system-ui, -apple-system, sans-serif';
+    ctx.fillText(info.archetype, 540, 1143);
+
+    // 8. Three Romantic Stat Cards
     const stats = [
-      { label: 'SELARAS', val: sameCount || '-', color: '#34d399' },
-      { label: 'BEDA SUDUT', val: diffCount || '0', color: '#fbbf24' },
-      { label: 'RED LINE', val: redCount || '0', color: '#f87171' }
+      { label: 'SEHATI', val: sameCount || '-', heartColor: '#fb7185', textColor: '#ffffff' },
+      { label: 'BEDA SUDUT', val: diffCount || '0', heartColor: '#fde047', textColor: '#ffffff' },
+      { label: 'RED LINE', val: redCount || '0', heartColor: '#fda4af', textColor: '#ffffff' }
     ];
 
     stats.forEach((st, idx) => {
-      const boxW = 264;
-      const startX = 114 + idx * (boxW + 30);
-      const boxY = 1240;
+      const boxW = 266;
+      const startX = 112 + idx * (boxW + 29);
+      const boxY = 1245;
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      roundRect(ctx, startX, boxY, boxW, 210, 28);
+      ctx.fillStyle = 'rgba(76, 5, 25, 0.36)';
+      roundRect(ctx, startX, boxY, boxW, 225, 32);
       ctx.fill();
 
-      ctx.fillStyle = st.color;
-      ctx.font = 'bold 68px system-ui, -apple-system, sans-serif';
-      ctx.fillText(String(st.val), startX + boxW / 2, boxY + 105);
+      ctx.strokeStyle = 'rgba(255, 228, 230, 0.35)';
+      ctx.lineWidth = 2;
+      roundRect(ctx, startX, boxY, boxW, 225, 32);
+      ctx.stroke();
 
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
-      ctx.fillText(st.label, startX + boxW / 2, boxY + 162);
+      drawHeart(ctx, startX + boxW / 2, boxY + 26, 26, st.heartColor, 0);
+
+      ctx.fillStyle = st.textColor;
+      ctx.font = 'bold 66px system-ui, -apple-system, sans-serif';
+      ctx.fillText(String(st.val), startX + boxW / 2, boxY + 130);
+
+      ctx.fillStyle = '#ffe4e6';
+      ctx.font = 'bold 23px system-ui, -apple-system, sans-serif';
+      ctx.fillText(st.label, startX + boxW / 2, boxY + 184);
     });
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '500 28px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Private Zero-Backend Couple Assessment', 540, 1660);
-    ctx.fillStyle = '#e2e8f0';
+    // 9. Romantic Footer
+    drawHeart(ctx, 540, 1555, 34, 'rgba(255, 241, 242, 0.85)', 0);
+    ctx.fillStyle = '#ffe4e6';
+    ctx.font = '600 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Created with Love • HeartSync Couple Quiz', 540, 1638);
+
+    ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
-    ctx.fillText('uwuwbhaoo.github.io/heartsync', 540, 1715);
+    ctx.fillText('uwuwbhaoo.github.io/heartsync', 540, 1692);
 
     const safeP1 = info.p1.replace(/[^a-zA-Z0-9]/g, '') || 'P1';
     const safeP2 = info.p2.replace(/[^a-zA-Z0-9]/g, '') || 'P2';
     const link = document.createElement('a');
-    link.download = `HeartSync-Card-${safeP1}-${safeP2}.png`;
+    link.download = `HeartSync-LoveCard-${safeP1}-${safeP2}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   }
