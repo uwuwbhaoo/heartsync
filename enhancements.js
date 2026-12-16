@@ -1,6 +1,139 @@
 (() => {
   'use strict';
 
+  // ===========================================================================
+  // WAJIB ISI NAMA SEBELUM MEMILIH BABAK / MEMULAI SESI
+  // ===========================================================================
+  function findVisibleNameInput() {
+    const inputs = [...document.querySelectorAll('input[type="text"], input:not([type])')].filter(
+      (el) => el.offsetParent !== null && !el.readOnly && !el.disabled && !el.closest('.hs-ext-modal-backdrop')
+    );
+    return inputs.find((el) => /nama|name|panggilan|kamu|pasangan/i.test((el.placeholder || '') + ' ' + (el.id || '') + ' ' + (el.name || ''))) || inputs[0] || null;
+  }
+
+  function setNativeInputValue(inputEl, value) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    if (setter) {
+      setter.call(inputEl, value);
+    } else {
+      inputEl.value = value;
+    }
+    inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+    inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function openMandatoryNameModal(triggerTarget) {
+    if (document.getElementById('hs-ext-name-backdrop')) return;
+
+    const isInvite = /[?#]s=/.test(window.location.href);
+    const roleLabel = isInvite ? 'Masukkan Nama Panggilanmu (Pemain 2)' : 'Masukkan Nama Panggilanmu Dulu Yuk 💖';
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hs-ext-name-backdrop';
+    backdrop.className = 'hs-ext-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="hs-ext-name-modal" role="dialog" aria-modal="true">
+        <div style="font-size:2rem;margin-bottom:6px;">💌</div>
+        <div style="font-size:1.12rem;font-weight:800;color:#fbcfe8;">${roleLabel}</div>
+        <div style="font-size:0.84rem;color:#cbd5e1;margin-top:6px;">
+          Nama ini akan tampil di tautan undangan, rapor kecocokan, dan kartu skor kalian.
+        </div>
+        <input type="text" id="hs-modal-name-field" class="hs-ext-name-input" maxlength="24" placeholder="Contoh: Raka / Ara..." autocomplete="off" />
+        <div id="hs-modal-name-err" class="hs-ext-name-err"></div>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="hs-ext-nav-btn" id="hs-modal-name-cancel">Batal</button>
+          <button type="button" class="hs-ext-btn hs-ext-btn-datenight" style="flex:1.4;" id="hs-modal-name-submit">Lanjut Mulai →</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(backdrop);
+    const field = backdrop.querySelector('#hs-modal-name-field');
+    const errEl = backdrop.querySelector('#hs-modal-name-err');
+    setTimeout(() => field.focus(), 50);
+
+    const submitName = () => {
+      const cleanName = (field.value || '').trim();
+      if (cleanName.length < 2) {
+        errEl.textContent = '⚠️ Isi nama minimal 2 huruf dulu ya.';
+        field.focus();
+        return;
+      }
+
+      sessionStorage.setItem(isInvite ? 'hs_p2_name' : 'hs_p1_name', cleanName);
+      const existingInput = findVisibleNameInput();
+      if (existingInput) {
+        setNativeInputValue(existingInput, cleanName);
+      }
+
+      backdrop.remove();
+
+      // Lanjutkan klik babak/tombol yang tadi tertahan
+      if (triggerTarget && typeof triggerTarget.click === 'function') {
+        triggerTarget.dataset.hsBypassNameGate = '1';
+        triggerTarget.click();
+      }
+    };
+
+    backdrop.querySelector('#hs-modal-name-submit').addEventListener('click', submitName);
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitName();
+      }
+    });
+    backdrop.querySelector('#hs-modal-name-cancel').addEventListener('click', () => backdrop.remove());
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    });
+  }
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (isReportVisible() || isQuizActive()) return;
+
+      const clickable = e.target.closest('button, [data-chapter], [data-mode], [data-test], .chapter-card, .mode-card, .test-card, .quiz-card');
+      if (!clickable) return;
+
+      if (clickable.dataset.hsBypassNameGate === '1') {
+        delete clickable.dataset.hsBypassNameGate;
+        return;
+      }
+
+      const txt = (clickable.innerText || '').trim();
+      const isIgnored = /suara:|masukkan kode|hapus sesi|beranda|reset|tutup|batal|kembali|pasang/i.test(txt);
+      if (isIgnored) return;
+
+      const isChapterOrStart =
+        clickable.matches('[data-chapter], [data-mode], [data-test], .chapter-card, .mode-card, .test-card, .quiz-card') ||
+        /mulai|babak|marathon|lanjut/i.test(txt);
+
+      if (!isChapterOrStart) return;
+
+      const nameInput = findVisibleNameInput();
+      const currentVal = nameInput ? (nameInput.value || '').trim() : '';
+
+      if (currentVal.length < 2) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        if (nameInput) {
+          nameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          nameInput.classList.remove('hs-ext-input-required');
+          void nameInput.offsetWidth;
+          nameInput.classList.add('hs-ext-input-required');
+          nameInput.focus();
+        }
+        openMandatoryNameModal(clickable);
+      } else {
+        const isInvite = /[?#]s=/.test(window.location.href);
+        sessionStorage.setItem(isInvite ? 'hs_p2_name' : 'hs_p1_name', currentVal);
+      }
+    },
+    true
+  );
+
   const STORAGE_NOTES_KEY = 'heartsync_notes_v1';
   const STORAGE_CUMULATIVE_KEY = 'heartsync_cumulative_v1';
   let deferredInstallPrompt = null;
