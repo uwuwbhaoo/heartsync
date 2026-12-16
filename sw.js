@@ -1,4 +1,4 @@
-const CACHE_NAME = 'heartsync-pwa-v2.2';
+const CACHE_NAME = 'heartsync-pwa-v2.3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-store' })
       .then((networkRes) => {
         if (networkRes && networkRes.status === 200) {
           const clone = networkRes.clone();
@@ -40,11 +40,7 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(async () => {
         const cached = await caches.match(event.request, { ignoreSearch: true });
-        if (cached) return cached;
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
-        return new Response('Offline', { status: 503, statusText: 'Offline' });
+        return cached || (event.request.mode === 'navigate' ? caches.match('./index.html') : new Response('Offline', { status: 503 }));
       })
   );
 });

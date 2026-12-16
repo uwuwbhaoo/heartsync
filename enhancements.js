@@ -8,7 +8,9 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=2.3').then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => {});
     });
   }
 
@@ -96,6 +98,13 @@
     return 'q_' + Math.abs(h).toString(36);
   }
 
+  function getArchetypeByScore(score) {
+    if (score >= 85) return '💖 Soulmate Satu Frekuensi';
+    if (score >= 70) return '💕 Partner Saling Melengkapi';
+    if (score >= 50) return '🌸 Dinamis & Penuh Warna';
+    return '🔥 Beda Sudut, Seru Didiskusikan';
+  }
+
   function parseReportOverview() {
     const bodyText = document.body.innerText || '';
     let p1 = 'Pemain 1';
@@ -121,50 +130,62 @@
       chapterTitle = chapterMatch[1].replace(/\s+/g, ' ').trim();
     }
 
-    let archetype = 'Soulmate Sync';
-    const headings = [...document.querySelectorAll('h1, h2, h3, .archetype, .badge')];
+    // Hindari menangkap tagline header ("Seberapa Nyambung...")
+    const forbiddenHeading = /heartsync|rapor|detail jawaban|filter|seberapa nyambung|kuis kecocokan/i;
+    let archetype = '';
+    const headings = [...document.querySelectorAll('h2, h3, .archetype, .result-title, .tier-badge')];
     for (const h of headings) {
+      if (h.closest('header')) continue;
       const t = (h.innerText || '').trim();
-      if (t.length >= 5 && t.length <= 48 && !/heartsync|rapor|detail jawaban|filter/i.test(t) && !/\d+%/.test(t)) {
+      if (t.length >= 6 && t.length <= 44 && !forbiddenHeading.test(t) && !/\d+%/.test(t) && !/^babak\s+\d+/i.test(t)) {
         archetype = t;
         break;
       }
+    }
+
+    if (!archetype) {
+      archetype = getArchetypeByScore(score);
     }
 
     return { p1, p2, score, chapterTitle, archetype };
   }
 
   function scrapeComparisonItems() {
-    const candidates = [
-      ...document.querySelectorAll('.review-item, .report-item, .answer-card, .q-review, [data-review-item], .card')
-    ];
+    const allBlocks = [...document.querySelectorAll('div, article, section, li')];
     const items = [];
     const seen = new Set();
 
-    for (const el of candidates) {
+    for (const el of allBlocks) {
       const text = (el.innerText || '').trim();
-      if (text.length < 25 || text.length > 1600) continue;
-      if (el.querySelectorAll('.review-item, .report-item, .answer-card, .q-review').length > 0) continue;
+      if (text.length < 30 || text.length > 1400) continue;
+      // Pastikan ini blok soal individual, bukan container besar
+      if (el.querySelectorAll('button').length > 2) continue;
+      if (el.children.length > 12) continue;
+
+      const hasStatus = /(sama|selaras|cocok|berbeda|beda|berlawanan|red\s*line)/i.test(text);
+      const hasQuestionMark = /\?/.test(text) || /soal\s*#?\d+/i.test(text);
+      if (!hasStatus || !hasQuestionMark) continue;
 
       const isRedLine = /red\s*line|berlawanan/i.test(text);
       const isDiff = !isRedLine && /\bberbeda\b|\bbeda\b/i.test(text);
-      const isSame = !isRedLine && !isDiff && /\bsama\b|\bselaras\b|\bcocok\b/i.test(text);
-      if (!isRedLine && !isDiff && !isSame) continue;
 
       const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
       const questionLine =
-        lines.find((l) => l.length > 18 && !/^(sama|berbeda|berlawanan|red line|tebakan)/i.test(l)) || lines[0];
+        lines.find((l) => l.length > 16 && !/^(sama|selaras|berbeda|berlawanan|red line|tebakan|soal)/i.test(l)) || lines[0];
 
       if (!questionLine || seen.has(questionLine)) continue;
       seen.add(questionLine);
 
-      const ansLines = lines.filter((l) => l !== questionLine && l.length > 2 && !/^(sama|berbeda|berlawanan|red line)/i.test(l));
+      const ansLines = lines.filter(
+        (l) => l !== questionLine && l.length > 2 && !/^(sama|selaras|berbeda|berlawanan|red line)/i.test(l)
+      );
+
       items.push({
         id: hashText(questionLine),
         question: questionLine,
         status: isRedLine ? 'redline' : isDiff ? 'diff' : 'same',
-        ans1: ansLines[0] || 'Lihat detail pada daftar rapor',
-        ans2: ansLines[1] || 'Lihat detail pada daftar rapor'
+        ans1: ansLines[0] || 'Lihat detail pada rapor',
+        ans2: ansLines[1] || 'Lihat detail pada rapor'
       });
     }
 
@@ -174,6 +195,9 @@
     return cachedReportItems;
   }
 
+  // ===========================================================================
+  // KARTU SKOR VISUAL ROMANTIC PINK & LOVE (1080x1920 PNG)
+  // ===========================================================================
   function drawHeart(ctx, x, y, size, color, rotation = 0) {
     ctx.save();
     ctx.translate(x, y);
@@ -191,132 +215,167 @@
     ctx.restore();
   }
 
+  function drawSparkle(ctx, x, y, radius, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.quadraticCurveTo(0, 0, radius, 0);
+      ctx.quadraticCurveTo(0, 0, 0, radius);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
   function downloadScoreCardPng() {
     const info = parseReportOverview();
     const items = scrapeComparisonItems();
-    const sameCount = items.filter((i) => i.status === 'same').length;
-    const diffCount = items.filter((i) => i.status === 'diff').length;
-    const redCount = items.filter((i) => i.status === 'redline').length;
+
+    // Hitung statistik akurat (fallback ke parser teks tombol filter jika DOM tersembunyi)
+    let sameCount = items.filter((i) => i.status === 'same').length;
+    let diffCount = items.filter((i) => i.status === 'diff').length;
+    let redCount = items.filter((i) => i.status === 'redline').length;
+
+    if (sameCount === 0 && diffCount === 0 && redCount === 0) {
+      const bodyTxt = document.body.innerText || '';
+      const mSame = bodyTxt.match(/Sama\s*Saja\s*\((\d+)\)/i);
+      const mDiff = bodyTxt.match(/Berbeda\s*Saja\s*\((\d+)\)/i);
+      const mRed = bodyTxt.match(/Red\s*Line\s*\((\d+)\)/i);
+      if (mSame) sameCount = parseInt(mSame[1], 10);
+      if (mDiff) diffCount = parseInt(mDiff[1], 10);
+      if (mRed) redCount = parseInt(mRed[1], 10);
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = 1920;
     const ctx = canvas.getContext('2d');
 
-    // 1. Rich Romantic Pink Gradient Background
+    // 1. Latar Gradien Pastel Sakura -> Rose Pink -> Berry Magenta
     const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1920);
-    bgGrad.addColorStop(0, '#4c0519');    // Deep Rose Wine
-    bgGrad.addColorStop(0.32, '#9d174d'); // Rich Berry Pink
-    bgGrad.addColorStop(0.68, '#db2777'); // Vibrant Romantic Pink
-    bgGrad.addColorStop(1, '#f472b6');    // Soft Blush Pink
+    bgGrad.addColorStop(0, '#ffe4e6');    // Soft Sakura Blush
+    bgGrad.addColorStop(0.28, '#fbcfe8'); // Sweet Pastel Pink
+    bgGrad.addColorStop(0.65, '#f472b6'); // Vibrant Rose Pink
+    bgGrad.addColorStop(1, '#be185d');    // Deep Romantic Berry
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 1080, 1920);
 
-    // 2. Soft Bokeh Glow Orbs
-    const glows = [
-      { x: 180, y: 260, r: 340, c: 'rgba(255, 228, 230, 0.22)' },
-      { x: 920, y: 540, r: 380, c: 'rgba(251, 207, 232, 0.24)' },
-      { x: 240, y: 1460, r: 420, c: 'rgba(131, 24, 67, 0.28)' },
-      { x: 860, y: 1720, r: 320, c: 'rgba(255, 241, 242, 0.26)' }
+    // 2. Bokeh Cahaya Hangat
+    const bokehs = [
+      { x: 160, y: 220, r: 340, c: 'rgba(255, 255, 255, 0.55)' },
+      { x: 920, y: 420, r: 360, c: 'rgba(255, 241, 242, 0.45)' },
+      { x: 200, y: 1480, r: 400, c: 'rgba(255, 228, 230, 0.30)' },
+      { x: 900, y: 1750, r: 340, c: 'rgba(253, 164, 175, 0.38)' }
     ];
-    glows.forEach((g) => {
-      const rg = ctx.createRadialGradient(g.x, g.y, 10, g.x, g.y, g.r);
-      rg.addColorStop(0, g.c);
+    bokehs.forEach((b) => {
+      const rg = ctx.createRadialGradient(b.x, b.y, 10, b.x, b.y, b.r);
+      rg.addColorStop(0, b.c);
       rg.addColorStop(1, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // 3. Floating Decorative Hearts Pattern
-    const bgHearts = [
-      { x: 135, y: 175, s: 46, c: 'rgba(255, 241, 242, 0.24)', r: -0.25 },
-      { x: 945, y: 210, s: 58, c: 'rgba(251, 207, 232, 0.26)', r: 0.28 },
-      { x: 110, y: 690, s: 34, c: 'rgba(255, 255, 255, 0.20)', r: -0.18 },
-      { x: 965, y: 840, s: 44, c: 'rgba(255, 228, 230, 0.24)', r: 0.22 },
-      { x: 150, y: 1210, s: 52, c: 'rgba(255, 241, 242, 0.20)', r: -0.3 },
-      { x: 930, y: 1320, s: 36, c: 'rgba(255, 255, 255, 0.22)', r: 0.15 },
-      { x: 185, y: 1765, s: 48, c: 'rgba(255, 255, 255, 0.25)', r: -0.2 },
-      { x: 895, y: 1750, s: 54, c: 'rgba(255, 228, 230, 0.28)', r: 0.24 }
+    // 3. Taburan Hati Melayang & Kilau Sparkle di Latar
+    const floatingHearts = [
+      { x: 120, y: 150, s: 54, c: 'rgba(225, 29, 72, 0.22)', r: -0.28 },
+      { x: 950, y: 185, s: 64, c: 'rgba(255, 255, 255, 0.55)', r: 0.25 },
+      { x: 95, y: 620, s: 38, c: 'rgba(219, 39, 119, 0.20)', r: -0.2 },
+      { x: 975, y: 780, s: 48, c: 'rgba(255, 255, 255, 0.45)', r: 0.2 },
+      { x: 130, y: 1250, s: 56, c: 'rgba(255, 255, 255, 0.32)', r: -0.25 },
+      { x: 940, y: 1360, s: 42, c: 'rgba(255, 228, 230, 0.40)', r: 0.18 },
+      { x: 175, y: 1785, s: 52, c: 'rgba(255, 241, 242, 0.35)', r: -0.2 },
+      { x: 910, y: 1770, s: 60, c: 'rgba(255, 241, 242, 0.42)', r: 0.26 }
     ];
-    bgHearts.forEach((h) => drawHeart(ctx, h.x, h.y, h.s, h.c, h.r));
+    floatingHearts.forEach((h) => drawHeart(ctx, h.x, h.y, h.s, h.c, h.r));
 
-    // 4. Glassmorphism Main Card Container
-    ctx.fillStyle = 'rgba(255, 241, 242, 0.13)';
-    roundRect(ctx, 68, 110, 944, 1700, 56);
+    drawSparkle(ctx, 210, 320, 22, 'rgba(255, 255, 255, 0.85)');
+    drawSparkle(ctx, 875, 310, 26, 'rgba(255, 255, 255, 0.85)');
+    drawSparkle(ctx, 845, 980, 20, 'rgba(255, 255, 255, 0.75)');
+    drawSparkle(ctx, 235, 1020, 18, 'rgba(255, 255, 255, 0.75)');
+
+    // 4. Kartu Utama Putih-Pink Glassmorphism dengan Shadow Lembut
+    ctx.save();
+    ctx.shadowColor = 'rgba(136, 19, 55, 0.22)';
+    ctx.shadowBlur = 45;
+    ctx.shadowOffsetY = 20;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+    roundRect(ctx, 72, 125, 936, 1670, 60);
     ctx.fill();
+    ctx.restore();
 
-    ctx.strokeStyle = 'rgba(255, 228, 230, 0.65)';
+    // Bingkai Dalam Rose Gold / Pink
+    ctx.strokeStyle = 'rgba(244, 114, 182, 0.55)';
     ctx.lineWidth = 4;
-    roundRect(ctx, 68, 110, 944, 1700, 56);
+    roundRect(ctx, 94, 147, 892, 1626, 46);
     ctx.stroke();
 
-    // Inner Delicate Border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 2;
-    roundRect(ctx, 88, 130, 904, 1660, 44);
-    ctx.stroke();
+    // 5. Mahkota Dua Hati Bertaut di Puncak Kartu
+    drawHeart(ctx, 516, 175, 58, '#f43f5e', -0.18);
+    drawHeart(ctx, 566, 182, 50, '#ec4899', 0.20);
 
-    // 5. Top Crown Heart Emblem
-    drawHeart(ctx, 540, 158, 56, '#ffe4e6', 0);
-
-    // Header Label
-    ctx.fillStyle = '#ffe4e6';
-    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
+    // Label Brand
+    ctx.fillStyle = '#db2777';
+    ctx.font = '800 28px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('HEARTSYNC  •  LOVE COMPATIBILITY', 540, 265);
+    ctx.fillText('HEARTSYNC  •  LOVE REPORT CARD', 540, 282);
 
-    // Couple Names with Center Heart Icon
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 62px system-ui, -apple-system, sans-serif';
-    const pairText = `${info.p1}   ♥   ${info.p2}`;
-    ctx.fillText(pairText, 540, 365);
+    // Nama Pasangan Besar & Kontras Tinggi
+    ctx.fillStyle = '#881337';
+    ctx.font = '800 64px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`${info.p1}  ♥  ${info.p2}`, 540, 380);
 
-    // Decorative Divider with Small Hearts
-    ctx.strokeStyle = 'rgba(255, 228, 230, 0.45)';
-    ctx.lineWidth = 2;
+    // Garis Hias dengan 3 Hati Kecil
+    ctx.strokeStyle = 'rgba(244, 114, 182, 0.45)';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(230, 412);
-    ctx.lineTo(485, 412);
-    ctx.moveTo(595, 412);
-    ctx.lineTo(850, 412);
+    ctx.moveTo(220, 428);
+    ctx.lineTo(465, 428);
+    ctx.moveTo(615, 428);
+    ctx.lineTo(860, 428);
     ctx.stroke();
-    drawHeart(ctx, 540, 398, 26, '#fbcfe8', 0);
+    drawHeart(ctx, 505, 417, 20, '#f472b6', 0);
+    drawHeart(ctx, 540, 413, 26, '#e11d48', 0);
+    drawHeart(ctx, 575, 417, 20, '#f472b6', 0);
 
-    // Chapter Subtitle Pill
+    // Pill Judul Babak
     const shortChapter = info.chapterTitle.length > 42 ? info.chapterTitle.slice(0, 42) + '…' : info.chapterTitle;
-    ctx.fillStyle = 'rgba(76, 5, 25, 0.35)';
-    roundRect(ctx, 165, 445, 750, 62, 31);
+    ctx.fillStyle = '#fce7f3';
+    roundRect(ctx, 160, 462, 760, 64, 32);
     ctx.fill();
-    ctx.fillStyle = '#fff1f2';
-    ctx.font = '600 28px system-ui, -apple-system, sans-serif';
-    ctx.fillText(shortChapter, 540, 485);
+    ctx.fillStyle = '#9d174d';
+    ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText(shortChapter, 540, 503);
 
-    // 6. Romantic Score Ring with Soft White-Pink Glow
+    // 6. Cincin Skor Kecocokan dengan Latar Hati Pink Besar
     const cx = 540;
-    const cy = 795;
-    const radius = 225;
+    const cy = 805;
+    const radius = 220;
 
-    // Outer Aura Ring
-    ctx.strokeStyle = 'rgba(255, 241, 242, 0.18)';
-    ctx.lineWidth = 52;
+    // Lingkaran Blush Lembut di Belakang Cincin
+    ctx.fillStyle = '#fff1f2';
     ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.arc(cx, cy, radius + 34, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Base Track
-    ctx.strokeStyle = 'rgba(76, 5, 25, 0.32)';
+    // Watermark Hati Pink di Tengah Cincin
+    drawHeart(ctx, cx, cy - 135, 270, 'rgba(251, 207, 232, 0.55)', 0);
+
+    // Track Cincin
+    ctx.strokeStyle = '#fce7f3';
     ctx.lineWidth = 34;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Active Luminous Gradient Arc
+    // Progres Cincin Gradasi Rose -> Magenta
     const ringGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-    ringGrad.addColorStop(0, '#fff1f2');
-    ringGrad.addColorStop(0.5, '#fbcfe8');
-    ringGrad.addColorStop(1, '#fde047');
+    ringGrad.addColorStop(0, '#fb7185');
+    ringGrad.addColorStop(0.5, '#e11d48');
+    ringGrad.addColorStop(1, '#c026d3');
     ctx.strokeStyle = ringGrad;
     ctx.lineCap = 'round';
     ctx.lineWidth = 34;
@@ -325,76 +384,73 @@
     ctx.arc(cx, cy, radius, -Math.PI / 2, endAngle);
     ctx.stroke();
 
-    // Watermark Heart Behind Score Number
-    drawHeart(ctx, cx, cy - 115, 230, 'rgba(255, 255, 255, 0.12)', 0);
+    // Angka Persentase Besar
+    ctx.fillStyle = '#881337';
+    ctx.font = '900 132px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`${info.score}%`, cx, cy + 34);
 
-    // Score Percentage Text
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 134px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${info.score}%`, cx, cy + 36);
+    ctx.fillStyle = '#be185d';
+    ctx.font = '800 26px system-ui, -apple-system, sans-serif';
+    ctx.fillText('SKOR KECOCOKAN', cx, cy + 94);
 
-    ctx.fillStyle = '#ffe4e6';
-    ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
-    ctx.fillText('TINGKAT KECOCOKAN', cx, cy + 98);
-
-    // 7. Archetype Ribbon Badge
-    ctx.fillStyle = '#fff1f2';
-    roundRect(ctx, 180, 1085, 720, 92, 46);
+    // 7. Badge Gelar Pasangan (Archetype)
+    const badgeGrad = ctx.createLinearGradient(170, 1095, 910, 1095);
+    badgeGrad.addColorStop(0, '#f43f5e');
+    badgeGrad.addColorStop(1, '#db2777');
+    ctx.fillStyle = badgeGrad;
+    roundRect(ctx, 170, 1095, 740, 92, 46);
     ctx.fill();
 
-    drawHeart(ctx, 235, 1116, 30, '#e11d48', -0.15);
-    drawHeart(ctx, 845, 1116, 30, '#e11d48', 0.15);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 35px system-ui, -apple-system, sans-serif';
+    ctx.fillText(info.archetype, 540, 1152);
 
-    ctx.fillStyle = '#9d174d';
-    ctx.font = 'bold 36px system-ui, -apple-system, sans-serif';
-    ctx.fillText(info.archetype, 540, 1143);
-
-    // 8. Three Romantic Stat Cards
+    // 8. Tiga Kotak Statistik Pastel Pink dengan Ikon Hati
     const stats = [
-      { label: 'SEHATI', val: sameCount || '-', heartColor: '#fb7185', textColor: '#ffffff' },
-      { label: 'BEDA SUDUT', val: diffCount || '0', heartColor: '#fde047', textColor: '#ffffff' },
-      { label: 'RED LINE', val: redCount || '0', heartColor: '#fda4af', textColor: '#ffffff' }
+      { label: 'SEHATI', val: sameCount, bg: '#ffe4e6', border: '#fda4af', heart: '#e11d48', num: '#9f1239' },
+      { label: 'BEDA SUDUT', val: diffCount, bg: '#fdf2f8', border: '#f9a8d4', heart: '#db2777', num: '#831843' },
+      { label: 'RED LINE', val: redCount, bg: '#fff1f2', border: '#fecdd3', heart: '#be123c', num: '#881337' }
     ];
 
     stats.forEach((st, idx) => {
-      const boxW = 266;
-      const startX = 112 + idx * (boxW + 29);
-      const boxY = 1245;
+      const boxW = 264;
+      const startX = 114 + idx * (boxW + 30);
+      const boxY = 1250;
 
-      ctx.fillStyle = 'rgba(76, 5, 25, 0.36)';
-      roundRect(ctx, startX, boxY, boxW, 225, 32);
+      ctx.fillStyle = st.bg;
+      roundRect(ctx, startX, boxY, boxW, 224, 34);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255, 228, 230, 0.35)';
-      ctx.lineWidth = 2;
-      roundRect(ctx, startX, boxY, boxW, 225, 32);
+      ctx.strokeStyle = st.border;
+      ctx.lineWidth = 3;
+      roundRect(ctx, startX, boxY, boxW, 224, 34);
       ctx.stroke();
 
-      drawHeart(ctx, startX + boxW / 2, boxY + 26, 26, st.heartColor, 0);
+      drawHeart(ctx, startX + boxW / 2, boxY + 28, 28, st.heart, 0);
 
-      ctx.fillStyle = st.textColor;
-      ctx.font = 'bold 66px system-ui, -apple-system, sans-serif';
-      ctx.fillText(String(st.val), startX + boxW / 2, boxY + 130);
+      ctx.fillStyle = st.num;
+      ctx.font = '900 66px system-ui, -apple-system, sans-serif';
+      ctx.fillText(String(st.val), startX + boxW / 2, boxY + 132);
 
-      ctx.fillStyle = '#ffe4e6';
-      ctx.font = 'bold 23px system-ui, -apple-system, sans-serif';
-      ctx.fillText(st.label, startX + boxW / 2, boxY + 184);
+      ctx.fillStyle = '#9d174d';
+      ctx.font = '800 23px system-ui, -apple-system, sans-serif';
+      ctx.fillText(st.label, startX + boxW / 2, boxY + 186);
     });
 
-    // 9. Romantic Footer
-    drawHeart(ctx, 540, 1555, 34, 'rgba(255, 241, 242, 0.85)', 0);
-    ctx.fillStyle = '#ffe4e6';
-    ctx.font = '600 28px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Created with Love • HeartSync Couple Quiz', 540, 1638);
+    // 9. Footer Romantis
+    drawHeart(ctx, 540, 1545, 34, '#f43f5e', 0);
+    ctx.fillStyle = '#9d174d';
+    ctx.font = '700 27px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Made with Love • HeartSync Couple Quiz', 540, 1626);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
-    ctx.fillText('uwuwbhaoo.github.io/heartsync', 540, 1692);
+    ctx.fillStyle = '#be185d';
+    ctx.font = '800 29px system-ui, -apple-system, sans-serif';
+    ctx.fillText('uwuwbhaoo.github.io/heartsync', 540, 1678);
 
     const safeP1 = info.p1.replace(/[^a-zA-Z0-9]/g, '') || 'P1';
     const safeP2 = info.p2.replace(/[^a-zA-Z0-9]/g, '') || 'P2';
     const link = document.createElement('a');
-    link.download = `HeartSync-LoveCard-${safeP1}-${safeP2}.png`;
+    link.download = `HeartSync-PinkLoveCard-${safeP1}-${safeP2}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   }
@@ -652,7 +708,7 @@
               💬 Kartu Obrolan Date Night <span class="hs-ext-badge">${diffCount}</span>
             </button>
             <button type="button" class="hs-ext-btn hs-ext-btn-card" id="hs-btn-scorecard">
-              🖼️ Simpan Kartu Skor (PNG 9:16)
+              💖 Simpan Kartu Skor (PNG 9:16)
             </button>
           `;
           exportBtn.parentElement.insertAdjacentElement('afterend', bar);
