@@ -54,6 +54,7 @@ const DECKS_META = [
     "subtitle": "Soal 205–229 · Keterbukaan riwayat lama, batas interaksi mantan, retroactive jealousy & red lines",
     "icon": "🕰️"
   },
+  
   {
     "id": 0,
     "title": "Mode Marathon: Full 229 Pertanyaan + Tes Persepsi Silang",
@@ -1884,5 +1885,186 @@ const QUESTIONS_DB = [
     "question": "Hadiah atau Album Lama dari Masa Lalu: Pasangan masih menyimpan kado atau album foto lama dari mantannya di dalam kotak penyimpanan pribadi.",
     "optionA": "Minta dengan baik-baik agar semua kenangan fisik mantan dibuang atau dikembalikan sebelum menikah.",
     "optionB": "Nggak masalah disimpan rapi di gudang/kotak tertutup selama udah nggak pernah dibuka atau dibawa ke kehidupan sekarang."
+  }  ,
+  {
+    "id": 230,
+    "deck": 10,
+    "category": "Keintiman Fisik & Afeksi Harian",
+    "type": "alignment",
+    "question": "Kalau salah satu lagi capek banget dan nolak ajakan intim, kita sepakat buat nggak baper dan tetep ngasih pelukan hangat biar pasangan nggak ngerasa ditolak."
+  },
+  {
+    "id": 231,
+    "deck": 10,
+    "category": "Keintiman Fisik & Afeksi Harian",
+    "type": "alignment",
+    "question": "Kita terbuka buat ngobrolin apa yang kita suka dan nggak nyaman secara fisik atau seksual tanpa saling nge-judge atau ngerasa tabu."
+  },
+  {
+    "id": 232,
+    "deck": 10,
+    "category": "Keintiman Fisik & Afeksi Harian",
+    "type": "dealbreaker",
+    "dealLabel": "Zero Konsumsi Konten Dewasa Setelah Menikah",
+    "question": "Setelah menikah nanti, menonton konten dewasa atau pornografi sendirian di belakang pasangan adalah pelanggaran batas komitmen."
+  },
+  {
+    "id": 233,
+    "deck": 10,
+    "category": "Keintiman Fisik & Afeksi Harian",
+    "type": "alignment",
+    "question": "Afeksi non-seksual harian—kayak peluk atau cium singkat sebelum berangkat kerja dan sebelum tidur—wajib dijaga biar hubungan nggak berasa kayak sekadar teman sekamar."
+  },
+  {
+    "id": 234,
+    "deck": 10,
+    "category": "Keintiman Fisik & Afeksi Harian",
+    "type": "alignment",
+    "question": "Urusan kontrasepsi (KB) buat menunda kehamilan atau mengatur jarak anak adalah tanggung jawab berdua, bukan cuma dibebankan ke pihak istri aja."
+  },
+  {
+    "id": 235,
+    "deck": 10,
+    "category": "Mekanisme Keputusan & Deadlock",
+    "type": "dealbreaker",
+    "dealLabel": "Anti Keputusan Sepihak Saat Deadlock",
+    "question": "Kalau kita mentok di pilihan 50:50 dan belum nemu titik tengah, kita wajib menunda keputusan itu sampai dua-duanya beneran ikhlas tanpa ada yang ambil jalan pintas sendiri."
+  },
+  {
+    "id": 236,
+    "deck": 10,
+    "category": "Mekanisme Keputusan & Deadlock",
+    "type": "alignment",
+    "question": "Biar nggak semua hal kecil jadi debat panjang, kita setuju bagi wilayah otoritas: misalnya urusan teknis/kendaraan dipegang satu orang, urusan tata rumah dipegang yang lain."
+  },
+  {
+    "id": 237,
+    "deck": 10,
+    "category": "Mekanisme Keputusan & Deadlock",
+    "type": "alignment",
+    "question": "Kalau tempo kita beda—satu tipe sat-set dan satu lagi butuh riset panjang—yang sat-set mau kasih waktu mikir, dan yang analitis mau kasih tenggat waktu jelas biar nggak ngegantung."
+  },
+  {
+    "id": 238,
+    "deck": 10,
+    "category": "Mekanisme Keputusan & Deadlock",
+    "type": "alignment",
+    "question": "Pengeluaran pribadi atau komitmen bantuan ke orang lain di atas nominal tertentu (misal Rp500 ribu–Rp1 juta) wajib dikabari dan didiskusikan bareng dulu sebelum dieksekusi."
+  },
+  {
+    "id": 239,
+    "deck": 10,
+    "category": "Hukum Pranikah & Aset Darurat",
+    "type": "alignment",
+    "question": "Kita memandang perjanjian pranikah (pisah harta) secara objektif sebagai proteksi hukum dan aset keluarga dari risiko utang atau bisnis, bukan tanda nggak percaya sama pasangan."
+  },
+  {
+    "id": 240,
+    "deck": 10,
+    "category": "Hukum Pranikah & Aset Darurat",
+    "type": "dealbreaker",
+    "dealLabel": "Kejelasan Pencatatan Atas Nama Aset Bersama",
+    "question": "Aset besar yang dibeli bareng setelah menikah—kayak rumah, tanah, atau kendaraan—harus jelas kesepakatan pencatatan atas namanya sejak awal biar nggak jadi sengketa."
+  },
+  {
+    "id": 241,
+    "deck": 10,
+    "category": "Hukum Pranikah & Aset Darurat",
+    "type": "dealbreaker",
+    "dealLabel": "Transparansi Rekening, Polis & Akses Darurat",
+    "question": "Pasangan wajib tahu daftar rekening utama, polis asuransi, tanggungan cicilan, serta akses daruratnya kalau sewaktu-waktu terjadi musibah mendadak."
+  },
+  {
+    "id": 242,
+    "deck": 10,
+    "category": "Hukum Pranikah & Aset Darurat",
+    "type": "alignment",
+    "question": "Sebelum nyicil barang tersier atau upgrade gaya hidup, kita sepakat ngamanin dana darurat rumah tangga dan asuransi kesehatan minimal buat berdua dulu."
+  },
+  {
+    "id": 243,
+    "deck": 10,
+    "category": "Batas Mertua & Keluarga Besar",
+    "type": "alignment",
+    "question": "Orang tua atau mertua nggak pegang kunci cadangan rumah kita secara bebas, dan kalau mau mampir tetap biasain konfirmasi dulu demi privasi rumah tangga."
+  },
+  {
+    "id": 244,
+    "deck": 10,
+    "category": "Batas Mertua & Keluarga Besar",
+    "type": "dealbreaker",
+    "dealLabel": "Bela Harga Diri Pasangan di Depan Keluarga",
+    "question": "Kalau muncul salah paham antara pasangan dan orang tua/mertua, kita wajib pasang badan ngebela harga diri pasangan di depan keluarga lalu meluruskannya secara internal berdua."
+  },
+  {
+    "id": 245,
+    "deck": 10,
+    "category": "Batas Mertua & Keluarga Besar",
+    "type": "alignment",
+    "question": "Kita sepakat bikin batas finansial yang tegas soal bantu biaya hidup, modal usaha saudara ipar, atau kebutuhan keponakan supaya nggak ngorbanin stabilitas keuangan inti kita."
+  },
+  {
+    "id": 246,
+    "deck": 10,
+    "category": "Batas Mertua & Keluarga Besar",
+    "type": "dealbreaker",
+    "dealLabel": "Anti Curhat Konflik Rumah Tangga ke Orang Tua",
+    "question": "Masalah atau pertengkaran di dalam rumah tangga kita haram dicurhatin ke orang tua atau saudara biar nggak memicu bias dan dendam berkepanjangan."
+  },
+  {
+    "id": 247,
+    "deck": 10,
+    "category": "Sleep Hygiene & Kebiasaan Serumah",
+    "type": "alignment",
+    "question": "Kita siap kompromi soal kebiasaan tidur—mulai dari jam tidur, suhu AC, pencahayaan kamar, sampai aturan main HP di kasur—biar kualitas istirahat sama-sama terjaga."
+  },
+  {
+    "id": 248,
+    "deck": 10,
+    "category": "Sleep Hygiene & Kebiasaan Serumah",
+    "type": "alignment",
+    "question": "Kita paham cara terbaik ngerawat satu sama lain pas lagi sakit—apakah tipe yang butuh ditemani intens atau justru butuh ruang tenang buat istirahat tanpa diganggu."
+  },
+  {
+    "id": 249,
+    "deck": 10,
+    "category": "Sleep Hygiene & Kebiasaan Serumah",
+    "type": "alignment",
+    "question": "Hal-hal sepele di rumah—kayak handuk basah di kasur, piring numpuk, atau barang berantakan—boleh ditegur langsung tanpa dianggap ngomel atau baper."
+  },
+  {
+    "id": 250,
+    "deck": 10,
+    "category": "Sleep Hygiene & Kebiasaan Serumah",
+    "type": "alignment",
+    "question": "Menjaga pola makan, olahraga rutin, dan medical check-up berkala adalah bentuk tanggung jawab kita ke pasangan biar bisa menua bareng dalam kondisi sehat."
+  },
+  {
+    "id": 251,
+    "deck": 10,
+    "category": "Privasi Digital & Sharenting",
+    "type": "alignment",
+    "question": "Kita sepakat membatasi postingan foto atau aktivitas anak di media sosial publik (misal cukup di Close Friends atau tanpa wajah/lokasi detail) demi privasi dan keamanan digital anak."
+  },
+  {
+    "id": 252,
+    "deck": 10,
+    "category": "Privasi Digital & Sharenting",
+    "type": "alignment",
+    "question": "Saat lagi makan bareng di meja makan atau quality time sebelum tidur, kita sepakat naro HP dulu biar obrolan beneran nyambung tanpa distraksi notifikasi."
+  },
+  {
+    "id": 253,
+    "deck": 10,
+    "category": "Privasi Digital & Sharenting",
+    "type": "alignment",
+    "question": "Kita punya visi yang sejalan soal aturan screen time dan kapan usia paling pas buat anak boleh pegang gadget sendiri."
+  },
+  {
+    "id": 254,
+    "deck": 10,
+    "category": "Privasi Digital & Sharenting",
+    "type": "alignment",
+    "question": "Sebelum nge-post foto, video, atau cerita lucu pasangan yang sifatnya agak privat ke IG Story atau TikTok, kita biasain minta izin dulu."
   }
 ];
