@@ -57,8 +57,8 @@ const DECKS_META = [
   
   {
     "id": 0,
-    "title": "Mode Marathon: Full 229 Pertanyaan + Tes Persepsi Silang",
-    "subtitle": "Soal 1–229 · Paket komplet seluruh 9 dimensi + tes tebak jawaban pasangan",
+    "title": "Mode Marathon: Full 254 Pertanyaan + Tes Persepsi Silang",
+    "subtitle": "Soal 1–254 · Paket komplet seluruh 10 dimensi + tes tebak jawaban pasangan",
     "icon": "❤️"
   }
 ];
