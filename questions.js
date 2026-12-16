@@ -55,6 +55,12 @@ const DECKS_META = [
     "icon": "🕰️"
   },
   
+    {
+    "id": 10,
+    "title": "Babak 10: Dinamika Serumah, Keintiman & Proteksi Aset",
+    "subtitle": "Soal 230–254 · Keintiman fisik, resolusi deadlock, hukum aset, batas mertua, sleep hygiene & privasi digital",
+    "icon": "🏠"
+  },
   {
     "id": 0,
     "title": "Mode Marathon: Full 254 Pertanyaan + Tes Persepsi Silang",
