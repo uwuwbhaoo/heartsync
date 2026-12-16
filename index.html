@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HeartSync v2.0 — Rapor Kecocokan &amp; Refleksi Pasangan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;0,9..144,800;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Ambient Background Layers -->
+  <div class="bg-canvas no-print" aria-hidden="true">
+    <div class="bg-orb orb-rose"></div>
+    <div class="bg-orb orb-violet"></div>
+    <div class="bg-orb orb-amber"></div>
+    <div class="bg-grid-pattern"></div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header class="topbar no-print">
+    <div class="container topbar-inner">
+      <div class="brand" onclick="app.goHome()" role="button" tabindex="0">
+        <div class="brand-heart">
+          <span>♥</span>
+        </div>
+        <div>
+          <div class="brand-name">HeartSync <span class="brand-ver">v2.0</span></div>
+          <div class="brand-tag">Couple Psychology &amp; Compatibility</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="sound-toggle-btn" onclick="app.toggleSound()">
+          <span class="btn-icon">🔊</span> Suara: ON
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="app.openCodeModal()">
+          <span class="btn-icon">🔑</span> Masukkan Kode Sesi
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost hidden" id="topbar-clear-btn" onclick="app.clearSavedSession()">
+          <span class="btn-icon">🗑️</span> Hapus Sesi
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="app.goHome()">
+          Beranda
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content no-print">
+    <!-- SCREEN 1: HOME / DECK SELECTION -->
+    <section id="screen-home" class="screen active">
+      <div class="hero-card">
+        <div class="hero-grid">
+          <div class="hero-left">
+            <div class="pill-badge">
+              <span class="pulse-dot"></span> 229 Pertanyaan · 9 Babak · 100% Privat
+            </div>
+            <h1 class="serif-title">Seberapa Nyambung Isi Kepala &amp; Hati Kalian?</h1>
+            <p class="hero-desc">
+              Jawab terpisah di perangkat masing-masing lewat tautan sesi, atau mainkan bergantian di satu perangkat.
+              Hasil langsung memetakan <strong>Heart Puzzle</strong>, <strong>Audit Mental Load</strong>, <strong>Red Lines Mutlak</strong>, hingga <strong>Tes Persepsi Silang</strong>.
+            </p>
+
+            <div class="setup-box">
+              <div class="input-group">
+                <label for="p1-name-input">Nama Panggilan Kamu (Pemain 1)</label>
+                <input type="text" id="p1-name-input" placeholder="Contoh: Dhika" maxlength="24" />
+              </div>
+              <div class="mode-toggle">
+                <label class="checkbox-card">
+                  <input type="checkbox" id="pass-and-play-toggle" />
+                  <span>
+                    <strong>Mode 1 Perangkat (Pass &amp; Play)</strong>
+                    <small>Isi bergantian langsung di HP/laptop yang sama tanpa kirim link</small>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Decorative Interactive Preview Card -->
+          <div class="hero-right" aria-hidden="true">
+            <div class="showcase-card">
+              <div class="showcase-header">
+                <span class="showcase-pill">Preview Rapor</span>
+                <span class="showcase-score">88% Selaras</span>
+              </div>
+              <div class="mini-heart-preview" id="hero-mini-heart"></div>
+              <div class="showcase-tags">
+                <span>💬 EQ &amp; Konflik</span>
+                <span>💸 Finansial Detail</span>
+                <span>🚨 Red Lines Veto</span>
+                <span>🧠 Mental Load</span>
+                <span>🕰️ Masa Lalu &amp; Mantan</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="saved-progress-banner" class="banner-alert hidden">
+        <div class="banner-info">
+          <span class="banner-emoji">⏳</span>
+          <div>
+            <strong>Progres tersimpan ditemukan!</strong>
+            <p id="saved-progress-text">Kamu memiliki sesi yang belum selesai.</p>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="app.resumeSavedSession()">Lanjutkan Sesi</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" onclick="app.clearSavedSession()">Hapus Sesi</button>
+        </div>
+      </div>
+
+      <div class="section-header">
+        <div>
+          <span class="eyebrow">PILIH TOPIK OBROLAN</span>
+          <h2 class="serif-subtitle">Pilih Babak Permainan</h2>
+        </div>
+        <p>Klik salah satu babak (25 soal, ±4 menit) untuk langsung mulai, atau pilih <strong>Mode Marathon</strong> untuk 229 soal lengkap.</p>
+      </div>
+
+      <div id="decks-grid" class="decks-grid"></div>
+    </section>
+
+    <!-- SCREEN 2: PLAYER 2 INVITATION LANDING -->
+    <section id="screen-p2-invite" class="screen">
+      <div class="invite-card">
+        <div class="invite-heart-pulse">💌</div>
+        <span class="pill-badge">Undangan Sesi Pasangan</span>
+        <h2 id="invite-title" class="serif-subtitle">Pasanganmu sudah selesai mengisi!</h2>
+        <p id="invite-subtitle" class="invite-desc"></p>
+
+        <div class="invite-preview-box">
+          <div class="preview-stat">
+            <span class="stat-num" id="invite-q-count">25</span>
+            <span class="stat-label">Pernyataan &amp; Dilema</span>
+          </div>
+          <div class="preview-divider"></div>
+          <div class="preview-stat">
+            <span class="stat-num">🔒 Aman</span>
+            <span class="stat-label">Jawaban P1 Terkunci</span>
+          </div>
+          <div class="preview-divider"></div>
+          <div class="preview-stat">
+            <span class="stat-num" id="invite-est-time">±4 Mnt</span>
+            <span class="stat-label">Estimasi Waktu</span>
+          </div>
+        </div>
+
+        <div class="input-group max-w-sm">
+          <label for="p2-name-input">Nama Panggilan Kamu (Pemain 2)</label>
+          <input type="text" id="p2-name-input" placeholder="Contoh: Vivi" maxlength="24" />
+        </div>
+
+        <button type="button" class="btn btn-primary btn-lg" onclick="app.startPlayer2Quiz()">
+          Mulai Jawab Sekarang &rarr;
+        </button>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: QUIZ RUNNER -->
+    <section id="screen-quiz" class="screen">
+      <div class="quiz-shell">
+        <div class="quiz-header-bar">
+          <div class="quiz-meta">
+            <span id="quiz-player-badge" class="player-badge">Pemain 1</span>
+            <span id="quiz-deck-title" class="deck-label">Babak 1</span>
+          </div>
+          <div class="quiz-progress-info">
+            <span id="quiz-pct-label" class="quiz-pct">4%</span>
+            <span id="quiz-counter" class="quiz-frac">1 / 25</span>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div id="quiz-progress-fill" class="progress-fill" style="width: 4%"></div>
+        </div>
+
+        <div id="question-card" class="question-card">
+          <div class="q-top-tags">
+            <span id="q-category-badge" class="category-chip">Kategori</span>
+            <span id="q-type-badge" class="type-chip">Skala Nilai</span>
+          </div>
+
+          <div id="q-special-banner" class="q-special-banner hidden"></div>
+
+          <h2 id="q-text" class="q-statement">Memuat pertanyaan...</h2>
+
+          <div id="q-options-container" class="options-stack"></div>
+
+          <div class="quiz-nav-footer">
+            <button type="button" id="btn-prev-q" class="btn btn-ghost" onclick="app.prevQuestion()">&larr; Sebelumnya</button>
+            <span id="autosave-hint" class="autosave-hint">✨ Tersimpan otomatis · Shortcut: 1–3 / A–B</span>
+            <button type="button" id="btn-next-q" class="btn btn-secondary" onclick="app.nextQuestion()">Berikutnya &rarr;</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: SHARE LINK (AFTER PLAYER 1 FINISHES) -->
+    <section id="screen-share" class="screen">
+      <div class="share-card">
+        <div class="share-icon">🔗</div>
+        <span class="pill-badge">Tahap 1 Selesai</span>
+        <h2 class="serif-subtitle">Jawaban <span id="share-p1-name">Pemain 1</span> Sudah Terkunci!</h2>
+        <p class="share-desc">
+          Kirimkan tautan di bawah ini ke pasanganmu. Begitu ia selesai menjawab di HP/laptopnya,
+          <strong>Rapor Kecocokan &amp; Heart Puzzle</strong> kalian akan langsung terbuka.
+        </p>
+
+        <div class="share-link-box">
+          <input type="text" id="share-url-input" readonly />
+          <button type="button" class="btn btn-primary" onclick="app.copyShareLink()">Salin Link</button>
+        </div>
+
+        <div class="share-actions-row">
+          <a id="btn-whatsapp-share" href="#" target="_blank" rel="noopener" class="btn btn-whatsapp">
+            💬 Kirim via WhatsApp
+          </a>
+          <button type="button" class="btn btn-secondary" onclick="app.copySessionCode()">
+            📋 Salin Kode Sesi Saja
+          </button>
+          <button type="button" class="btn btn-ghost" onclick="app.handoffPlayer2Now()">
+            🤝 Lanjut Pemain 2 di Perangkat Ini
+          </button>
+        </div>
+
+        <details class="code-details">
+          <summary>Lihat Kode Sesi Mentah (Untuk Input Manual)</summary>
+          <textarea id="share-raw-code" readonly rows="3"></textarea>
+        </details>
+      </div>
+    </section>
+
+    <!-- SCREEN 5: FULL REPORT & HEART PUZZLE -->
+    <section id="screen-report" class="screen">
+      <div class="report-topbar">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="app.goHome()">&larr; Pilih Babak Lain</button>
+        <div class="report-export-btns">
+          <button type="button" class="btn btn-purple btn-sm hidden" id="p1-empathy-btn" onclick="app.startP1EmpathyRound()">
+            🕵️‍♂️ Giliran P1 Tebak Jawaban P2
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="app.copyFinalReportLink()">
+            <span>🔗</span> Salin Link Rapor
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="app.exportReportJSON()">
+            <span>📦</span> Backup JSON
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="app.exportPDF()">
+            <span>📄</span> Export PDF Cantik
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" onclick="app.clearSavedSession()">
+            <span>🗑️</span> Hapus Sesi
+          </button>
+        </div>
+      </div>
+
+      <!-- CRITICAL RED LINE VETO BANNER -->
+      <div id="redline-alert-section"></div>
+
+      <!-- SCORE HERO -->
+      <div class="report-hero">
+        <div class="report-hero-top">
+          <span class="pill-badge" id="report-deck-badge">Rapor Kecocokan Pasangan</span>
+          <span class="report-date-badge" id="report-date-label"></span>
+        </div>
+
+        <h1 class="report-couple-names serif-title">
+          <span id="rep-p1">Pemain 1</span>
+          <span class="amp-badge">&amp;</span>
+          <span id="rep-p2">Pemain 2</span>
+        </h1>
+
+        <div class="score-ring-wrapper">
+          <div class="score-gauge-box" id="score-gauge-container"></div>
+
+          <div class="score-summary-text">
+            <div class="tier-eyebrow">ANALISIS KESELARASAN UTAMA</div>
+            <h3 id="rep-tier-title" class="serif-subtitle">Menganalisis...</h3>
+            <p id="rep-tier-desc"></p>
+
+            <div class="tile-legend-cards">
+              <div class="legend-stat-card pink">
+                <span class="legend-num" id="count-pink">0</span>
+                <span class="legend-lbl">Sama 100%</span>
+              </div>
+              <div class="legend-stat-card purple">
+                <span class="legend-num" id="count-purple">0</span>
+                <span class="legend-lbl">Beda 1 Tingkat</span>
+              </div>
+              <div class="legend-stat-card blue">
+                <span class="legend-num" id="count-blue">0</span>
+                <span class="legend-lbl">Berlawanan</span>
+              </div>
+              <div class="legend-stat-card red hidden" id="count-red-wrap">
+                <span class="legend-num" id="count-red">0</span>
+                <span class="legend-lbl">Red Line Veto</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- COUPLE HIGHLIGHTS: GREEN FLAGS & DEEP TALK TOPICS -->
+      <div class="highlights-grid" id="highlights-section">
+        <div class="highlight-box green-flag-box">
+          <div class="highlight-head">
+            <span class="highlight-icon">💚</span>
+            <div>
+              <h3>Pondasi Paling Selaras</h3>
+              <p>Hal-hal utama di mana kalian sudah satu frekuensi</p>
+            </div>
+          </div>
+          <ul id="green-flags-list" class="highlight-list"></ul>
+        </div>
+
+        <div class="highlight-box deep-talk-box">
+          <div class="highlight-head">
+            <span class="highlight-icon">💬</span>
+            <div>
+              <h3>Agenda Deep Talk Malam Ini</h3>
+              <p>Perbedaan utama yang paling seru untuk dibahas bareng</p>
+            </div>
+          </div>
+          <ul id="deep-talk-list" class="highlight-list"></ul>
+        </div>
+      </div>
+
+      <!-- HEART PUZZLE & RADAR VISUALIZATION -->
+      <div class="visual-analytics-grid">
+        <div class="report-section heart-section">
+          <div class="section-head-inline">
+            <div>
+              <h2 class="serif-subtitle">Heart Puzzle Kecocokan</h2>
+              <p class="section-sub">Klik keping hati mana saja untuk membedah jawaban kalian.</p>
+            </div>
+          </div>
+          <div class="heart-puzzle-wrapper">
+            <div id="heart-grid" class="heart-grid"></div>
+            <div id="tile-inspector" class="tile-inspector">
+              <div class="inspector-placeholder">Klik salah satu keping hati untuk melihat detailnya.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="report-section radar-section">
+          <h2 class="serif-subtitle">Peta Dimensi Hubungan</h2>
+          <p class="section-sub">Visualisasi keseimbangan tiap topik yang diuji.</p>
+          <div id="radar-chart-container" class="radar-chart-box"></div>
+        </div>
+      </div>
+
+      <!-- EMPATHY ACCURACY (TES PERSEPSI SILANG) -->
+      <div id="empathy-section" class="report-section hidden"></div>
+
+      <!-- APOLOGY LANGUAGE & 5 LOVE LANGUAGES -->
+      <div id="languages-section" class="report-section hidden"></div>
+
+      <!-- MENTAL LOAD AUDIT -->
+      <div id="mentalload-section" class="report-section hidden"></div>
+
+      <!-- MONEY SCRIPTS, SOCIAL BATTERY & TOP-3 PILLARS -->
+      <div id="profiles-section" class="report-section hidden"></div>
+
+      <!-- SLIDER 100% ALLOCATION SIMULATION -->
+      <div id="sliders-report-section" class="report-section hidden"></div>
+
+      <!-- DIMENSION BREAKDOWN -->
+      <div class="report-section">
+        <h2 class="serif-subtitle">Skor Keselarasan per Dimensi</h2>
+        <p class="section-sub">Memetakan area mana yang sudah sejalan dan area mana yang butuh kompromi.</p>
+        <div id="dimensions-bars" class="dimensions-list"></div>
+      </div>
+
+      <!-- PSYCHOLOGICAL TRAITS MAP -->
+      <div id="traits-section" class="report-section hidden">
+        <h2 class="serif-subtitle">Peta Dinamika Psikologis &amp; Gaya Kelekatan</h2>
+        <p class="section-sub">
+          Butir psikologis memetakan titik rawan (seperti pola <em>anxious-avoidant</em> atau <em>silent treatment</em>) agar kalian saling paham cara menenangkan satu sama lain.
+        </p>
+        <div id="traits-cards" class="traits-grid"></div>
+      </div>
+
+      <!-- DILEMMA COMPARISON -->
+      <div id="dilemma-section" class="report-section hidden">
+        <h2 class="serif-subtitle">Perbandingan Simulasi Dilema Konkret (A vs. B)</h2>
+        <p class="section-sub">Gunakan perbedaan pilihan di bawah ini sebagai simulasi nyata sebelum menghadapi situasinya.</p>
+        <div id="dilemma-cards" class="dilemma-grid"></div>
+      </div>
+
+      <!-- ALL QUESTIONS DETAILED TABLE -->
+      <div class="report-section">
+        <div class="section-head-inline">
+          <div>
+            <h2 class="serif-subtitle">Rincian Seluruh Jawaban</h2>
+            <p class="section-sub">Perbandingan butir demi butir antara <strong id="rep-p1-sub">P1</strong> dan <strong id="rep-p2-sub">P2</strong>.</p>
+          </div>
+          <div class="filter-pills">
+            <button type="button" class="filter-btn active" data-filter="all" onclick="app.filterComparison('all', this)">Semua</button>
+            <button type="button" class="filter-btn" data-filter="diff" onclick="app.filterComparison('diff', this)">Berbeda Saja</button>
+            <button type="button" class="filter-btn" data-filter="opposite" onclick="app.filterComparison('opposite', this)">Berlawanan / Red Line</button>
+            <button type="button" class="filter-btn" data-filter="same" onclick="app.filterComparison('same', this)">Sama Saja</button>
+          </div>
+        </div>
+        <div id="comparison-list" class="comparison-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- DEDICATED EDITORIAL A4 PDF PRINT SHEET (HIDDEN ON SCREEN, SHOWN ON PRINT/PDF EXPORT) -->
+  <div id="pdf-print-sheet" class="print-only" aria-hidden="true"></div>
+
+  <!-- MODAL INPUT KODE SESI / BACKUP JSON -->
+  <div id="code-modal" class="modal-backdrop hidden no-print">
+    <div class="modal-box">
+      <h3 class="serif-subtitle">Buka Sesi dari Pasangan</h3>
+      <p>Tempel tautan sesi (<code>?s=...</code>), kode sesi mentah, atau isi file <strong>Backup JSON</strong> yang dikirimkan pasanganmu.</p>
+      <textarea id="manual-code-input" rows="4" placeholder="Tempel link, kode sesi, atau JSON backup di sini..."></textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="app.closeCodeModal()">Batal</button>
+        <button type="button" class="btn btn-primary" onclick="app.loadManualCode()">Buka Sesi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL HANDOFF PASS & PLAY -->
+  <div id="handoff-modal" class="modal-backdrop hidden no-print">
+    <div class="modal-box handoff-box">
+      <div class="handoff-emoji" id="handoff-emoji">🙈💌</div>
+      <span class="pill-badge" id="handoff-badge">Giliran Pemain 1 Selesai!</span>
+      <h3 class="serif-subtitle" id="handoff-title">Sekarang Giliran Pasanganmu</h3>
+      <p id="handoff-desc">
+        Jawaban <strong id="handoff-p1-name">Pemain 1</strong> sudah dikunci aman. Serahkan perangkat ini ke pasanganmu tanpa ngintip jawaban sebelumnya ya!
+      </p>
+      <div class="input-group" id="handoff-name-group" style="text-align:left; margin-bottom: 18px;">
+        <label for="handoff-p2-input">Nama Panggilan Pemain 2</label>
+        <input type="text" id="handoff-p2-input" placeholder="Contoh: Vivi" maxlength="24" />
+      </div>
+      <button type="button" class="btn btn-primary btn-lg" id="handoff-confirm-btn" style="width:100%;" onclick="app.confirmHandoffPlayer2()">
+        Mulai Giliran Pemain 2 &rarr;
+      </button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden no-print"></div>
+
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
