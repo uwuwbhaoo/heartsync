@@ -8,7 +8,7 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=2.8.1').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=2.9').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     });
@@ -46,6 +46,33 @@
       banner.remove();
     });
 
+    document.body.appendChild(banner);
+  }
+
+  function showIosSafariInstallGuide() {
+    if (document.getElementById('hs-ext-ios-pwa-banner')) return;
+    if (sessionStorage.getItem('hs_ios_pwa_dismissed') === '1') return;
+
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|OPiOS|EdgiOS/.test(ua);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+    if (!isIos || !isSafari || isStandalone) return;
+
+    const banner = document.createElement('div');
+    banner.id = 'hs-ext-ios-pwa-banner';
+    banner.className = 'hs-ext-pwa-banner hs-ext-ios-banner';
+    banner.innerHTML = `
+      <span style="line-height:1.35;text-align:left;">
+        📲 <strong>Pasang di iPhone:</strong> Tap ikon <strong>Share</strong> (kotak panah atas) di Safari → pilih <strong>Add to Home Screen</strong>
+      </span>
+      <button type="button" class="hs-ext-pwa-close" aria-label="Tutup">×</button>
+    `;
+    banner.querySelector('.hs-ext-pwa-close').addEventListener('click', () => {
+      sessionStorage.setItem('hs_ios_pwa_dismissed', '1');
+      banner.remove();
+    });
     document.body.appendChild(banner);
   }
 
@@ -114,7 +141,7 @@
   }
 
   // ===========================================================================
-  // DATA LANGSUNG DARI STATE APP (100% AKURAT TANPA DOM SCRAPING)
+  // DATA LANGSUNG DARI STATE APP
   // ===========================================================================
   function getStructuredReportData() {
     const state = window.app?.getState?.();
@@ -183,7 +210,6 @@
     const msg = `Aku udah selesai jawab & nebak jawabanmu di HeartSync (${info.chapterTitle})! 💖\n\nSekarang giliran kamu nebak jawaban aku di link ini ya:\n${shareUrl}`;
     const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
 
-    // Fire-and-forget tanpa await agar user gesture Safari iOS tidak terputus
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
@@ -401,7 +427,7 @@
       }
 
       const txt = (clickable.innerText || '').trim();
-      const isIgnored = /suara:|masukkan kode|hapus sesi|beranda|reset|tutup|batal|kembali|pasang|buka rapor gabungan/i.test(txt);
+      const isIgnored = /suara:|masukkan kode|hapus sesi|beranda|reset|tutup|batal|kembali|pasang|buka rapor gabungan|sync|backup|gabungkan/i.test(txt);
       if (isIgnored) return;
 
       const isChapterOrStart =
@@ -432,6 +458,120 @@
     },
     true
   );
+
+  // ===========================================================================
+  // MODAL CROSS-DEVICE SMART MERGE (BACKUP & GABUNG LINTAS BABAK)
+  // ===========================================================================
+  function openMasterSyncModal() {
+    if (document.getElementById('hs-ext-sync-modal')) return;
+
+    const store = window.app?.getMasterStore ? window.app.getMasterStore() : {};
+    const hasData = Object.keys(store).length > 0;
+    const syncToken = hasData && window.app?.exportMasterBackupCode
+      ? window.app.exportMasterBackupCode()
+      : '';
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hs-ext-sync-modal';
+    backdrop.className = 'hs-ext-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="hs-ext-modal" role="dialog" aria-modal="true">
+        <div class="hs-ext-modal-top">
+          <span class="hs-ext-status-tag" style="background:#fce7f3;color:#be1255;border:1px solid rgba(225,29,104,0.3);">
+            🔄 Cross-Device Smart Merge
+          </span>
+          <button type="button" class="hs-ext-pwa-close" id="hs-sync-close">✕</button>
+        </div>
+        <h3 style="font-family:var(--font-serif);font-size:1.18rem;color:#1f1219;margin-bottom:6px;">
+          Sinkronisasi &amp; Gabung Progres Antar HP
+        </h3>
+        <p style="font-size:0.84rem;color:#5c4550;margin-bottom:14px;line-height:1.45;">
+          Mencicil Babak 1–10 di dua HP berbeda? Salin kode sync dari HP pertama lalu tempel di HP kedua untuk menggabungkan seluruh jawaban &amp; riwayat skor tanpa menimpa babak lain.
+        </p>
+
+        ${hasData ? `
+          <div style="background:#fdf6f8;border:1px solid rgba(225,29,104,0.18);border-radius:14px;padding:12px;margin-bottom:14px;">
+            <div style="font-size:0.82rem;font-weight:700;color:#be1255;margin-bottom:6px;">1. Ekspor dari HP Ini:</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="hs-ext-wa-btn" style="padding:9px 14px;font-size:0.82rem;" id="hs-sync-copy-wa">📲 Kirim Kode Sync ke WhatsApp</button>
+              <button type="button" class="hs-ext-nav-btn" style="padding:9px 12px;font-size:0.82rem;" id="hs-sync-copy-code">📋 Salin Kode</button>
+              <button type="button" class="hs-ext-nav-btn" style="padding:9px 12px;font-size:0.82rem;" id="hs-sync-dl-json">📦 Unduh .JSON</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <div style="background:#fff;border:1px solid rgba(92,69,80,0.18);border-radius:14px;padding:12px;">
+          <div style="font-size:0.82rem;font-weight:700;color:#1f1219;margin-bottom:6px;">
+            ${hasData ? '2. Gabungkan Kode / File dari HP Pasangan:' : 'Tempel Kode Sync / Pilih File Backup (.json):'}
+          </div>
+          <textarea id="hs-sync-import-input" class="hs-ext-note-input" style="min-height:72px;font-size:0.8rem;" placeholder="Tempel kode HSMASTER1:... atau isi JSON backup di sini..."></textarea>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <label style="font-size:0.8rem;font-weight:700;color:#be1255;cursor:pointer;text-decoration:underline;">
+              📂 Pilih File .JSON
+              <input type="file" id="hs-sync-file-input" accept=".json,application/json" style="display:none;" />
+            </label>
+            <button type="button" class="hs-ext-btn hs-ext-btn-datenight" style="padding:9px 16px;font-size:0.84rem;" id="hs-sync-merge-btn">
+              🔄 Gabungkan Sekarang
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(backdrop);
+
+    backdrop.querySelector('#hs-sync-close').addEventListener('click', () => backdrop.remove());
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    });
+
+    if (hasData) {
+      backdrop.querySelector('#hs-sync-copy-wa').addEventListener('click', () => {
+        const msg = `Ini kode sync progres HeartSync lintas babak kita 💖 Salin pesan ini lalu tempel di menu "Sync / Backup HP" ya:\n\n${syncToken}`;
+        try { navigator.clipboard?.writeText(msg).catch(() => {}); } catch {}
+        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+      });
+
+      backdrop.querySelector('#hs-sync-copy-code').addEventListener('click', () => {
+        navigator.clipboard?.writeText(syncToken);
+        showInlineToast('📋 Kode HSMASTER1 berhasil disalin!');
+      });
+
+      backdrop.querySelector('#hs-sync-dl-json').addEventListener('click', () => {
+        window.app?.downloadMasterBackupFile?.();
+      });
+    }
+
+    const fileInp = backdrop.querySelector('#hs-sync-file-input');
+    const textInp = backdrop.querySelector('#hs-sync-import-input');
+
+    fileInp.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        textInp.value = String(reader.result || '');
+        showInlineToast(`📄 File "${file.name}" siap digabungkan.`);
+      };
+      reader.readAsText(file);
+    });
+
+    backdrop.querySelector('#hs-sync-merge-btn').addEventListener('click', () => {
+      const raw = textInp.value.trim();
+      if (!raw) {
+        showInlineToast('⚠️ Tempel kode sync atau pilih file .json dulu ya.');
+        return;
+      }
+      const res = window.app?.importMasterBackup?.(raw);
+      if (!res || !res.ok) {
+        showInlineToast(`⚠️ ${res?.error || 'Gagal menggabungkan backup.'}`);
+        return;
+      }
+      backdrop.remove();
+      syncEnhancementsUI();
+      showInlineToast(`✅ Smart Merge sukses! Total ${res.totalDecks} babak (${res.totalQuestions} soal) tergabung.`);
+    });
+  }
 
   // ===========================================================================
   // KARTU SKOR VISUAL ROMANTIC PINK & LOVE (1080x1920 PNG)
@@ -808,8 +948,27 @@
   }
 
   // ===========================================================================
-  // PANEL RAPOR GABUNGAN LINTAS BABAK (MASTER 254 SOAL)
+  // PANEL RAPOR GABUNGAN LINTAS BABAK + LONGITUDINAL PULSE CHECK
   // ===========================================================================
+  function formatLongitudinalBadge(c) {
+    const hist = Array.isArray(c.history) ? c.history : [];
+    const dateLabel = c.updatedAt
+      ? new Date(c.updatedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+      : '';
+
+    if (hist.length >= 2) {
+      const first = hist[0].score;
+      const latest = hist[hist.length - 1].score;
+      const delta = latest - first;
+      const arrow = delta > 0 ? `📈 +${delta}%` : (delta < 0 ? `📉 ${delta}%` : '🔄 Stabil');
+      const color = delta > 0 ? '#059669' : (delta < 0 ? '#d97706' : '#7c3aed');
+      return `<span style="font-size:0.74rem;font-weight:700;color:${color};margin-left:6px;">(${arrow} · ${first}%→${latest}% · ${hist.length}x)</span>`;
+    }
+    return dateLabel
+      ? `<span style="font-size:0.73rem;color:#8c737f;margin-left:6px;">(${dateLabel})</span>`
+      : '';
+  }
+
   function renderCumulativePanel(targetParent, placeAfterEl) {
     let store = {};
     try {
@@ -820,8 +979,37 @@
 
     const pairs = Object.keys(store);
     const existing = document.getElementById('hs-ext-cumulative');
+
+    // Jika belum ada progres di HP ini, tampilkan tombol ringan untuk import backup dari HP pasangan
     if (pairs.length === 0) {
-      if (existing) existing.remove();
+      const sigEmpty = 'empty_sync_bar';
+      if (existing && existing.dataset.hsSig === sigEmpty) {
+        if (existing.parentElement !== targetParent && targetParent) {
+          if (placeAfterEl) placeAfterEl.insertAdjacentElement('afterend', existing);
+          else targetParent.prepend(existing);
+        }
+        return;
+      }
+      const emptyPanel = existing || document.createElement('div');
+      emptyPanel.id = 'hs-ext-cumulative';
+      emptyPanel.className = 'hs-ext-cumulative';
+      emptyPanel.dataset.hsSig = sigEmpty;
+      emptyPanel.style.padding = '12px 16px';
+      emptyPanel.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:0.84rem;color:#5c4550;">
+            🔄 Punya progres babak tersimpan di HP lain?
+          </span>
+          <button type="button" class="hs-ext-nav-btn" style="flex:0 0 auto;padding:7px 14px;font-size:0.8rem;" id="hs-ext-open-sync-empty">
+            📤 Sync / Gabungkan Backup HP
+          </button>
+        </div>
+      `;
+      emptyPanel.querySelector('#hs-ext-open-sync-empty').addEventListener('click', openMasterSyncModal);
+      if (!existing || emptyPanel.parentElement !== targetParent) {
+        if (placeAfterEl) placeAfterEl.insertAdjacentElement('afterend', emptyPanel);
+        else if (targetParent) targetParent.prepend(emptyPanel);
+      }
       return;
     }
 
@@ -832,17 +1020,12 @@
       (k) => latestPair.p2Answers && latestPair.p2Answers[k] !== undefined
     ).length;
 
-    if (deckList.length === 0 && answeredCount === 0) {
-      if (existing) existing.remove();
-      return;
-    }
-
     const totalQs = (typeof QUESTIONS_DB !== 'undefined') ? QUESTIONS_DB.length : 254;
     const avgScore = deckList.length > 0
       ? Math.round(deckList.reduce((acc, c) => acc + Number(c.score || 0), 0) / deckList.length)
       : 0;
 
-    const sig = `${latestKey}|${latestPair.p1}|${latestPair.p2}|${answeredCount}|${totalQs}|${avgScore}|${deckList.map((c) => `${c.id}:${c.score}`).join(',')}`;
+    const sig = `${latestKey}|${latestPair.p1}|${latestPair.p2}|${answeredCount}|${totalQs}|${avgScore}|${deckList.map((c) => `${c.id}:${c.score}:${(c.history || []).length}`).join(',')}`;
 
     if (existing && existing.dataset.hsSig === sig) {
       if (existing.parentElement !== targetParent) {
@@ -855,6 +1038,7 @@
     const panel = existing || document.createElement('div');
     panel.id = 'hs-ext-cumulative';
     panel.className = 'hs-ext-cumulative';
+    panel.style.padding = '18px 20px';
     panel.dataset.hsSig = sig;
     panel.dataset.hsLatestKey = latestKey;
     panel.innerHTML = `
@@ -862,6 +1046,7 @@
         <div class="hs-ext-cum-title">📊 Progres Lintas Babak (${escapeHtml(latestPair.p1)} &amp; ${escapeHtml(latestPair.p2)})</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${answeredCount > 0 ? `<button type="button" class="hs-ext-btn hs-ext-btn-datenight" style="padding:6px 12px;font-size:0.8rem;" id="hs-ext-open-master">🏆 Buka Rapor Gabungan (${answeredCount}/${totalQs})</button>` : ''}
+          <button type="button" class="hs-ext-nav-btn" style="flex:0 0 auto;padding:6px 11px;font-size:0.78rem;" id="hs-ext-open-sync">📤 Sync / Backup HP</button>
           <button type="button" class="hs-ext-cum-reset" id="hs-ext-cum-clear">Reset Riwayat</button>
         </div>
       </div>
@@ -876,7 +1061,7 @@
             (c) => `
           <div class="hs-ext-cum-row">
             <div class="hs-ext-cum-row-top">
-              <span>${escapeHtml(c.title)}</span>
+              <span>${escapeHtml(c.title)}${formatLongitudinalBadge(c)}</span>
               <span style="color:#be1255;font-weight:800;">${c.score}%</span>
             </div>
             <div class="hs-ext-cum-bar-bg">
@@ -897,11 +1082,13 @@
       });
     }
 
+    panel.querySelector('#hs-ext-open-sync').addEventListener('click', openMasterSyncModal);
+
     panel.querySelector('#hs-ext-cum-clear').addEventListener('click', () => {
       if (confirm('Hapus ringkasan Rapor Gabungan Lintas Babak dari perangkat ini?')) {
         localStorage.removeItem(MASTER_STORAGE_KEY);
         localStorage.removeItem('heartsync_cumulative_v1');
-        panel.remove();
+        syncEnhancementsUI();
       }
     });
 
@@ -958,7 +1145,7 @@
 
   function isExtNode(node) {
     return node instanceof Element && (
-      (node.id && node.id.startsWith('hs-ext-')) ||
+      (node.id && (node.id.startsWith('hs-ext-') || node.id === 'hs-selftest-modal')) ||
       node.id === 'toast' ||
       node.classList.contains('hs-ext-modal-backdrop')
     );
@@ -968,7 +1155,7 @@
     return mutations.some((m) => {
       const el = m.target instanceof Element ? m.target : m.target?.parentElement;
       if (!el) return false;
-      if (el.closest('#toast, #pdf-print-sheet, .hs-ext-modal-backdrop, #hs-ext-pwa-banner')) return false;
+      if (el.closest('#toast, #pdf-print-sheet, .hs-ext-modal-backdrop, #hs-ext-pwa-banner, #hs-ext-ios-pwa-banner')) return false;
       if (m.type === 'attributes') {
         return el.classList.contains('screen') || el.id === 'p1-empathy-btn';
       }
@@ -992,6 +1179,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     syncEnhancementsUI();
+    showIosSafariInstallGuide();
     observer.observe(document.body, {
       childList: true,
       subtree: true,

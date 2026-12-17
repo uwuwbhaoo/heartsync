@@ -1,6 +1,6 @@
 /* ==========================================================================
-   HeartSync v2.8 — Core Engine (Synced Share URLs, Master 254-Q Store,
-   Dynamic Sub-Cluster Radar, Singleton Audio, Compact Codec & Full A4 PDF)
+   HeartSync v2.9 — Core Engine (Cross-Device Smart Merge, Longitudinal Pulse,
+   Self-Diagnostic ?selftest=1, Master 254-Q Store, Dynamic Radar & A4 PDF)
    ========================================================================== */
 
 const STORAGE_KEY = "heartsync_v2_autosave";
@@ -230,7 +230,7 @@ function syncReportUrlToBrowser() {
   } catch (e) {}
 }
 
-// ---------- Persistence & Master Cumulative Store ----------
+// ---------- Persistence, Longitudinal Pulse & Cross-Device Smart Merge ----------
 function saveAutoProgress() {
   try {
     const snap = {
@@ -286,17 +286,176 @@ function saveToMasterStore(ev) {
     });
 
     if (!APP_STATE.isMasterView && Number(APP_STATE.deckId) !== 0) {
-      const deckMeta = DECKS_META.find(d => d.id === Number(APP_STATE.deckId));
-      entry.decks[APP_STATE.deckId] = {
-        id: Number(APP_STATE.deckId),
-        title: deckMeta ? deckMeta.title : `Babak ${APP_STATE.deckId}`,
+      const dId = Number(APP_STATE.deckId);
+      const deckMeta = DECKS_META.find(d => d.id === dId);
+      const prevDeck = entry.decks[dId];
+      const history = Array.isArray(prevDeck?.history) ? [...prevDeck.history] : [];
+      if (prevDeck && typeof prevDeck.score === "number" && history.length === 0) {
+        history.push({ score: prevDeck.score, at: prevDeck.updatedAt || new Date().toISOString() });
+      }
+      const nowIso = new Date().toISOString();
+      const lastPt = history[history.length - 1];
+      if (!lastPt || lastPt.score !== ev.overallPct || (Date.now() - new Date(lastPt.at).getTime() > 60000)) {
+        history.push({ score: ev.overallPct, at: nowIso });
+      }
+      entry.decks[dId] = {
+        id: dId,
+        title: deckMeta ? deckMeta.title : `Babak ${dId}`,
         score: ev.overallPct,
-        updatedAt: new Date().toISOString()
+        updatedAt: nowIso,
+        history
       };
     }
 
     localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(store));
   } catch (e) {}
+}
+
+function getMasterStoreObject() {
+  try {
+    return JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY) || "{}");
+  } catch (e) {
+    return {};
+  }
+}
+
+function encodeMasterBackupToken() {
+  const store = getMasterStoreObject();
+  const payload = { v: "HSMASTER1", exportedAt: new Date().toISOString(), store };
+  return "HSMASTER1:" + encodePayload(payload);
+}
+
+function parseMasterBackupInput(rawInput) {
+  try {
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith("HSMASTER1:")) {
+      const decoded = decodePayload(trimmed.slice("HSMASTER1:".length));
+      if (decoded && decoded.v === "HSMASTER1" && decoded.store && typeof decoded.store === "object") {
+        return decoded.store;
+      }
+      return null;
+    }
+    const parsed = JSON.parse(trimmed);
+    if (parsed && parsed.v === "HSMASTER1" && parsed.store && typeof parsed.store === "object") {
+      return parsed.store;
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const firstVal = Object.values(parsed)[0];
+      if (firstVal && (firstVal.p1Answers || firstVal.decks)) {
+        return parsed;
+      }
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function mergeMasterStoresInMemory(baseStore, incomingStore) {
+  const merged = JSON.parse(JSON.stringify(baseStore || {}));
+  let mergedPairs = 0;
+
+  Object.entries(incomingStore || {}).forEach(([rawKey, inc]) => {
+    if (!inc || typeof inc !== "object") return;
+    const p1 = (inc.p1 || "Pemain 1").trim();
+    const p2 = (inc.p2 || "Pemain 2").trim();
+    const normKey = `${p1.toLowerCase()}|${p2.toLowerCase()}`;
+
+    if (!merged[normKey]) {
+      merged[normKey] = {
+        p1,
+        p2,
+        p1Answers: {},
+        p2Answers: {},
+        p1Guesses: {},
+        p2Guesses: {},
+        decks: {}
+      };
+    }
+
+    const dst = merged[normKey];
+    dst.p1 = p1;
+    dst.p2 = p2;
+    mergedPairs++;
+
+    // Determine which side has newer deck timestamp per question
+    const qDeckMap = {};
+    if (typeof QUESTIONS_DB !== "undefined") {
+      QUESTIONS_DB.forEach(q => { qDeckMap[q.id] = q.deck; });
+    }
+
+    const isIncomingNewerForQ = (qId) => {
+      const dId = qDeckMap[Number(qId)];
+      if (!dId) return true;
+      const dstTime = dst.decks?.[dId]?.updatedAt ? new Date(dst.decks[dId].updatedAt).getTime() : 0;
+      const incTime = inc.decks?.[dId]?.updatedAt ? new Date(inc.decks[dId].updatedAt).getTime() : 0;
+      return incTime >= dstTime;
+    };
+
+    ["p1Answers", "p2Answers", "p1Guesses", "p2Guesses"].forEach(bucket => {
+      const srcMap = inc[bucket] || {};
+      if (!dst[bucket]) dst[bucket] = {};
+      Object.entries(srcMap).forEach(([qId, val]) => {
+        if (val === undefined || val === null) return;
+        if (dst[bucket][qId] === undefined || dst[bucket][qId] === null || isIncomingNewerForQ(qId)) {
+          dst[bucket][qId] = val;
+        }
+      });
+    });
+
+    // Merge deck summaries + longitudinal history
+    const allDeckIds = new Set([
+      ...Object.keys(dst.decks || {}),
+      ...Object.keys(inc.decks || {})
+    ]);
+
+    allDeckIds.forEach(dId => {
+      const dA = dst.decks?.[dId];
+      const dB = inc.decks?.[dId];
+      if (!dA && dB) {
+        dst.decks[dId] = JSON.parse(JSON.stringify(dB));
+        return;
+      }
+      if (dA && !dB) return;
+
+      const histA = Array.isArray(dA.history) && dA.history.length > 0
+        ? dA.history
+        : [{ score: dA.score, at: dA.updatedAt || new Date(0).toISOString() }];
+      const histB = Array.isArray(dB.history) && dB.history.length > 0
+        ? dB.history
+        : [{ score: dB.score, at: dB.updatedAt || new Date(0).toISOString() }];
+
+      const combinedHist = [...histA, ...histB]
+        .filter(h => h && typeof h.score === "number")
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const dedupHist = [];
+      combinedHist.forEach(pt => {
+        const last = dedupHist[dedupHist.length - 1];
+        if (!last || last.at !== pt.at || last.score !== pt.score) {
+          dedupHist.push(pt);
+        }
+      });
+
+      const latest = dedupHist[dedupHist.length - 1] || { score: dB.score, at: new Date().toISOString() };
+      dst.decks[dId] = {
+        id: Number(dId),
+        title: dB.title || dA.title || `Babak ${dId}`,
+        score: latest.score,
+        updatedAt: latest.at,
+        history: dedupHist
+      };
+    });
+  });
+
+  const latestPair = Object.values(merged).pop();
+  const totalQuestions = latestPair
+    ? Object.keys(latestPair.p1Answers || {}).filter(k => latestPair.p2Answers?.[k] !== undefined).length
+    : 0;
+  const totalDecks = latestPair ? Object.keys(latestPair.decks || {}).length : 0;
+
+  return { merged, mergedPairs, totalQuestions, totalDecks };
 }
 
 function updateSavedBannerVisibility() {
@@ -1461,8 +1620,7 @@ function renderHeartMosaic(ev) {
   });
 }
 
-function renderRadarChart(ev) {
-  const box = document.getElementById("radar-chart-container");
+function getRadarEntriesForEval(ev) {
   let entries = Object.entries(ev.categoryStats)
     .filter(([, st]) => st.count > 0)
     .map(([cat, st]) => ({
@@ -1471,7 +1629,6 @@ function renderRadarChart(ev) {
     }))
     .slice(0, 10);
 
-  // Jika babak tunggal hanya punya 1-2 kategori, bentuk 4-5 klaster sub-bagian agar poligon tetap tampil
   if (entries.length < 3) {
     const scored = ev.evaluatedItems.filter(i => i.score !== null);
     if (scored.length >= 4) {
@@ -1492,6 +1649,12 @@ function renderRadarChart(ev) {
       }
     }
   }
+  return entries;
+}
+
+function renderRadarChart(ev) {
+  const box = document.getElementById("radar-chart-container");
+  const entries = getRadarEntriesForEval(ev);
 
   if (entries.length < 3) {
     const dim = entries[0] || { label: "Keselarasan", pct: ev.overallPct };
@@ -2088,7 +2251,7 @@ function buildPrintDossier(ev) {
     <div class="pdf-page">
       <div class="pdf-header">
         <div>
-          <div style="font-size:8.5pt;text-transform:uppercase;letter-spacing:0.08em;color:#8c737f;">HeartSync v2.8 · Couple Compatibility Dossier</div>
+          <div style="font-size:8.5pt;text-transform:uppercase;letter-spacing:0.08em;color:#8c737f;">HeartSync v2.9 · Couple Compatibility Dossier</div>
           <div class="pdf-title">${escapeHtml(ev.p1Name)} &amp; ${escapeHtml(ev.p2Name)}</div>
           <div style="font-size:9pt;color:#5c4550;">${escapeHtml(headerTitle)}</div>
         </div>
@@ -2146,6 +2309,170 @@ function buildPrintDossier(ev) {
   `;
 }
 
+// ---------- Self-Diagnostic Suite (?selftest=1) ----------
+function runSelfDiagnostic() {
+  const t0 = performance.now();
+  const snapState = JSON.parse(JSON.stringify(APP_STATE));
+  const snapMaster = localStorage.getItem(MASTER_STORAGE_KEY);
+  const results = [];
+
+  try {
+    // 1. Database 254 IDs & 10 Decks Integrity
+    const ids = QUESTIONS_DB.map(q => q.id);
+    const uniqueIds = new Set(ids);
+    const seqOk = ids.length === 254 && uniqueIds.size === 254 && ids[0] === 1 && ids[253] === 254;
+    const decksOk = DECKS_META.length === 11 && DECKS_META.some(d => d.id === 10) && DECKS_META.some(d => d.id === 0);
+    results.push({
+      name: "Integritas Database 254 Soal & 10 Babak",
+      pass: seqOk && decksOk,
+      detail: `Total: ${ids.length} soal unik (ID #${ids[0]}–#${ids[253]}), ${DECKS_META.length} entri deck.`
+    });
+
+    // 2. Compact Codec v3 Lossless Round-Trip (Full 254-Q Marathon)
+    const sampleA1 = {};
+    const sampleA2 = {};
+    QUESTIONS_DB.forEach(q => {
+      if (q.type === "dealbreaker") {
+        sampleA1[q.id] = { att: "2", weight: "M" };
+        sampleA2[q.id] = { att: "0", weight: "K" };
+      } else if (q.type === "ranking") {
+        sampleA1[q.id] = q.items.map(i => i.id);
+        sampleA2[q.id] = [...q.items.map(i => i.id)].reverse();
+      } else if (q.type === "slider100") {
+        sampleA1[q.id] = q.buckets.map(b => b.default);
+        sampleA2[q.id] = q.buckets.map(b => b.default);
+      } else if (q.type === "dilemma") {
+        sampleA1[q.id] = "A";
+        sampleA2[q.id] = "B";
+      } else if (q.type === "mental_load") {
+        sampleA1[q.id] = "A";
+        sampleA2[q.id] = "C";
+      } else {
+        sampleA1[q.id] = "2";
+        sampleA2[q.id] = "1";
+      }
+    });
+    const encodedToken = encodePayload({
+      v: 3,
+      d: 0,
+      p1: "TestP1",
+      p2: "TestP2",
+      c1: serializeAnswersCompact(0, sampleA1),
+      c2: serializeAnswersCompact(0, sampleA2),
+      g2: { 1: "2" }
+    });
+    const decoded = decodePayload(encodedToken);
+    const codecOk = decoded && Object.keys(decoded.a1 || {}).length === 254 && Object.keys(decoded.a2 || {}).length === 254 && decoded.a1[240]?.weight === "M";
+    results.push({
+      name: "Codec URL v3 Lossless Round-Trip (254 Soal)",
+      pass: Boolean(codecOk),
+      detail: `Decoded ${Object.keys(decoded?.a1 || {}).length}/254 jawaban · Panjang token: ${encodedToken.length} karakter.`
+    });
+
+    // 3. Psychometric Red-Line Veto & Sub-Cluster Radar
+    APP_STATE.deckId = 10;
+    APP_STATE.p1Name = "TestP1";
+    APP_STATE.p2Name = "TestP2";
+    APP_STATE.p1Answers = sampleA1;
+    APP_STATE.p2Answers = sampleA2;
+    const ev10 = evaluateCoupleSession();
+    const radarAxes = getRadarEntriesForEval(ev10);
+    const vetoOk = ev10.redLineClashes.length > 0 && radarAxes.length >= 3;
+    results.push({
+      name: "Engine Veto Red-Line & Sub-Cluster Radar",
+      pass: vetoOk,
+      detail: `Terdeteksi ${ev10.redLineClashes.length} benturan Mutlak di Babak 10 · ${radarAxes.length} sumbu poligon radar.`
+    });
+
+    // 4. Cross-Device Smart Merge & Longitudinal History
+    const storeA = {
+      "raka|ara": {
+        p1: "Raka",
+        p2: "Ara",
+        p1Answers: { 1: "2", 2: "2" },
+        p2Answers: { 1: "2", 2: "0" },
+        decks: { 1: { id: 1, title: "Babak 1", score: 50, updatedAt: "2026-12-01T10:00:00.000Z", history: [{ score: 50, at: "2026-12-01T10:00:00.000Z" }] } }
+      }
+    };
+    const storeB = {
+      "raka|ara": {
+        p1: "Raka",
+        p2: "Ara",
+        p1Answers: { 1: "2", 2: "2", 230: "2" },
+        p2Answers: { 1: "2", 2: "2", 230: "2" },
+        decks: {
+          1: { id: 1, title: "Babak 1", score: 100, updatedAt: "2026-12-15T10:00:00.000Z", history: [{ score: 100, at: "2026-12-15T10:00:00.000Z" }] },
+          10: { id: 10, title: "Babak 10", score: 100, updatedAt: "2026-12-15T11:00:00.000Z", history: [{ score: 100, at: "2026-12-15T11:00:00.000Z" }] }
+        }
+      }
+    };
+    const mergeRes = mergeMasterStoresInMemory(storeA, storeB);
+    const mergedHist = mergeRes.merged["raka|ara"]?.decks?.[1]?.history || [];
+    const mergeOk = mergeRes.totalQuestions === 3 && mergeRes.totalDecks === 2 && mergedHist.length === 2;
+    results.push({
+      name: "Cross-Device Smart Merge & Longitudinal History",
+      pass: mergeOk,
+      detail: `Gabung 2 perangkat → ${mergeRes.totalQuestions} soal, ${mergeRes.totalDecks} babak, tren Babak 1: ${mergedHist[0]?.score}% → ${mergedHist[1]?.score}%.`
+    });
+  } catch (err) {
+    results.push({
+      name: "Runtime Exception Guard",
+      pass: false,
+      detail: String(err?.message || err)
+    });
+  } finally {
+    Object.assign(APP_STATE, snapState);
+    if (snapMaster === null) localStorage.removeItem(MASTER_STORAGE_KEY);
+    else localStorage.setItem(MASTER_STORAGE_KEY, snapMaster);
+  }
+
+  const elapsed = (performance.now() - t0).toFixed(1);
+  const allPass = results.every(r => r.pass);
+
+  const oldModal = document.getElementById("hs-selftest-modal");
+  if (oldModal) oldModal.remove();
+
+  const modal = document.createElement("div");
+  modal.id = "hs-selftest-modal";
+  modal.className = "hs-ext-modal-backdrop";
+  modal.innerHTML = `
+    <div class="hs-ext-modal" role="dialog" aria-modal="true">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span class="badge-tag ${allPass ? "badge-emerald" : "badge-red"}" style="margin:0;font-size:0.84rem;">
+          ${allPass ? "✅ ALL CHECKS PASSED" : "⚠️ DIAGNOSTIC WARNING"} · ${elapsed} ms
+        </span>
+        <button type="button" class="hs-ext-pwa-close" id="hs-st-close">✕</button>
+      </div>
+      <h3 style="font-family:var(--font-serif);font-size:1.18rem;margin-bottom:12px;color:#1f1219;">
+        🩺 HeartSync v2.9 Self-Diagnostic Suite
+      </h3>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+        ${results.map(r => `
+          <div style="background:#fdf6f8;border:1px solid ${r.pass ? "rgba(5,150,105,0.28)" : "rgba(220,38,38,0.35)"};border-radius:12px;padding:10px 12px;font-size:0.83rem;">
+            <div style="font-weight:700;color:${r.pass ? "#065f46" : "#991b1b"};">
+              ${r.pass ? "✅" : "❌"} ${escapeHtml(r.name)}
+            </div>
+            <div style="color:#5c4550;margin-top:2px;">${escapeHtml(r.detail)}</div>
+          </div>
+        `).join("")}
+      </div>
+      <button type="button" class="btn btn-primary" style="width:100%;" id="hs-st-ok">Tutup Diagnostic</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const closeDiagnostic = () => {
+    modal.remove();
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("selftest");
+      window.history.replaceState({}, document.title, u.toString());
+    } catch (e) {}
+  };
+  modal.querySelector("#hs-st-close").addEventListener("click", closeDiagnostic);
+  modal.querySelector("#hs-st-ok").addEventListener("click", closeDiagnostic);
+}
+
 // ---------- Public Controller (`window.app`) ----------
 const app = {
   getState() {
@@ -2166,9 +2493,56 @@ const app = {
     }
   },
 
+  getMasterStore() {
+    return getMasterStoreObject();
+  },
+
+  exportMasterBackupCode() {
+    return encodeMasterBackupToken();
+  },
+
+  downloadMasterBackupFile() {
+    const store = getMasterStoreObject();
+    const payload = { v: "HSMASTER1", exportedAt: new Date().toISOString(), store };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    const dateTag = new Date().toISOString().slice(0, 10);
+    a.href = URL.createObjectURL(blob);
+    a.download = `HeartSync_MasterBackup_${dateTag}.json`;
+    a.click();
+    showToast("📦 File Backup Lintas Babak berhasil diunduh!");
+  },
+
+  importMasterBackup(rawInput) {
+    const incomingStore = parseMasterBackupInput(rawInput);
+    if (!incomingStore) {
+      return { ok: false, error: "Format kode sync atau file JSON tidak valid." };
+    }
+    const currentStore = getMasterStoreObject();
+    const res = mergeMasterStoresInMemory(currentStore, incomingStore);
+    try {
+      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(res.merged));
+    } catch (e) {
+      return { ok: false, error: "Gagal menyimpan ke memori browser." };
+    }
+    if (APP_STATE.isMasterView) {
+      this.openMasterReport();
+    }
+    return {
+      ok: true,
+      mergedPairs: res.mergedPairs,
+      totalQuestions: res.totalQuestions,
+      totalDecks: res.totalDecks
+    };
+  },
+
+  runSelfDiagnostic() {
+    runSelfDiagnostic();
+  },
+
   openMasterReport(pairKey) {
     try {
-      const store = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY) || "{}");
+      const store = getMasterStoreObject();
       const target = pairKey ? store[pairKey] : Object.values(store).pop();
       if (!target) {
         showToast("⚠️ Belum ada data lintas babak tersimpan.");
@@ -2450,6 +2824,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   updateSavedBannerVisibility();
+
+  if (params.get("selftest") === "1") {
+    setTimeout(() => runSelfDiagnostic(), 250);
+  }
 
   document.addEventListener("keydown", (e) => {
     const quizActive = document.getElementById("screen-quiz").classList.contains("active");
