@@ -8,7 +8,7 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=2.8').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=2.8.1').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     });
@@ -74,6 +74,15 @@
       .replace(/"/g, '&quot;');
   }
 
+  function showInlineToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.add('hidden'), 2800);
+  }
+
   function getNotesMap() {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_NOTES_KEY) || '{}');
@@ -90,7 +99,8 @@
       delete notes[key];
     }
     localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(notes));
-    renderPrintableNotesSection();
+    const afterEl = document.getElementById('hs-ext-handoff-card') || document.getElementById('hs-ext-report-bar');
+    renderPrintableNotesSection(afterEl);
     if (window.app && typeof window.app.refreshPrintDossier === 'function') {
       window.app.refreshPrintDossier();
     }
@@ -157,7 +167,7 @@
   }
 
   // ===========================================================================
-  // ESTAFET OTOMATIS 1-KLIK WHATSAPP (DIRECT URL GENERATOR)
+  // ESTAFET OTOMATIS 1-KLIK WHATSAPP (SINKRON & AMAN SAFARI iOS)
   // ===========================================================================
   function findReverseGuessButton() {
     const btn = document.getElementById('p1-empathy-btn');
@@ -165,19 +175,23 @@
     return null;
   }
 
-  async function triggerOneTapWhatsAppHandoff(info) {
+  function triggerOneTapWhatsAppHandoff(info) {
     const shareUrl = window.app?.getReportShareUrl
       ? window.app.getReportShareUrl(true)
       : window.location.href;
 
     const msg = `Aku udah selesai jawab & nebak jawabanmu di HeartSync (${info.chapterTitle})! 💖\n\nSekarang giliran kamu nebak jawaban aku di link ini ya:\n${shareUrl}`;
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(msg).catch(() => {});
-    }
-
     const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+
+    // Fire-and-forget tanpa await agar user gesture Safari iOS tidak terputus
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg).catch(() => {});
+      }
+    } catch {}
+
     window.open(waUrl, '_blank', 'noopener');
+    showInlineToast('📲 Membuka WhatsApp & menyalin pesan...');
   }
 
   function showDirectReverseGuessPopup(info, reverseBtn) {
@@ -207,18 +221,21 @@
     backdrop.querySelector('#hs-rev-later').addEventListener('click', () => backdrop.remove());
     backdrop.querySelector('#hs-rev-start').addEventListener('click', () => {
       backdrop.remove();
-      reverseBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      reverseBtn.click();
+      const targetBtn = findReverseGuessButton() || reverseBtn;
+      if (targetBtn) {
+        targetBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetBtn.click();
+      }
     });
   }
 
-  function renderHandoffBanner(anchorParent) {
+  function renderHandoffBanner(anchorParent, afterEl) {
     const reverseBtn = findReverseGuessButton();
     const existing = document.getElementById('hs-ext-handoff-card');
 
     if (!reverseBtn) {
       if (existing) existing.remove();
-      return;
+      return null;
     }
 
     const info = getStructuredReportData();
@@ -229,9 +246,19 @@
       setTimeout(() => showDirectReverseGuessPopup(info, reverseBtn), 250);
     }
 
+    const sig = `${isP1TurnLink ? 'p1' : 'p2'}|${info.p1}|${info.p2}|${info.chapterTitle}`;
+    if (existing && existing.dataset.hsSig === sig) {
+      if (existing.parentElement !== anchorParent) {
+        if (afterEl) afterEl.insertAdjacentElement('afterend', existing);
+        else if (anchorParent) anchorParent.prepend(existing);
+      }
+      return existing;
+    }
+
     const card = existing || document.createElement('div');
     card.id = 'hs-ext-handoff-card';
     card.className = 'hs-ext-handoff-card';
+    card.dataset.hsSig = sig;
 
     if (isP1TurnLink) {
       card.innerHTML = `
@@ -243,7 +270,10 @@
           <button type="button" class="hs-ext-guess-now-btn" id="hs-handoff-guess">🎯 Mulai Tebak Jawaban ${escapeHtml(info.p2)} →</button>
         </div>
       `;
-      card.querySelector('#hs-handoff-guess').addEventListener('click', () => reverseBtn.click());
+      card.querySelector('#hs-handoff-guess').addEventListener('click', () => {
+        const btn = findReverseGuessButton();
+        if (btn) btn.click();
+      });
     } else {
       card.innerHTML = `
         <div class="hs-ext-handoff-title">💌 Langkah Terakhir: Giliran ${escapeHtml(info.p1)} Tebak Balik!</div>
@@ -255,13 +285,20 @@
           <button type="button" class="hs-ext-nav-btn" style="flex:0 1 auto;padding:12px 16px;" id="hs-handoff-local">Main Bergantian di HP Ini</button>
         </div>
       `;
-      card.querySelector('#hs-handoff-wa').addEventListener('click', () => triggerOneTapWhatsAppHandoff(info));
-      card.querySelector('#hs-handoff-local').addEventListener('click', () => reverseBtn.click());
+      card.querySelector('#hs-handoff-wa').addEventListener('click', () => {
+        triggerOneTapWhatsAppHandoff(getStructuredReportData());
+      });
+      card.querySelector('#hs-handoff-local').addEventListener('click', () => {
+        const btn = findReverseGuessButton();
+        if (btn) btn.click();
+      });
     }
 
-    if (!existing && anchorParent) {
-      anchorParent.prepend(card);
+    if (!existing) {
+      if (afterEl) afterEl.insertAdjacentElement('afterend', card);
+      else if (anchorParent) anchorParent.prepend(card);
     }
+    return card;
   }
 
   // ===========================================================================
@@ -726,7 +763,7 @@
     renderCard();
   }
 
-  function renderPrintableNotesSection() {
+  function renderPrintableNotesSection(afterEl) {
     const info = getStructuredReportData();
     const notes = getNotesMap();
     const matched = info.items.filter((i) => notes[i.key]);
@@ -734,17 +771,22 @@
     let container = document.getElementById('hs-ext-print-notes');
     if (matched.length === 0) {
       if (container) container.remove();
-      return;
+      return null;
     }
 
+    const sig = matched.map((m) => `${m.qId}:${notes[m.key]}`).join('|');
+    const anchor = afterEl || document.getElementById('hs-ext-handoff-card') || document.getElementById('hs-ext-report-bar');
+    if (container && container.dataset.hsSig === sig) {
+      return container;
+    }
+
+    const isNew = !container;
     if (!container) {
       container = document.createElement('div');
       container.id = 'hs-ext-print-notes';
       container.className = 'hs-ext-print-notes';
-      const anchor = document.getElementById('hs-ext-report-bar') || document.body;
-      anchor.parentNode.insertBefore(container, anchor.nextSibling);
     }
-
+    container.dataset.hsSig = sig;
     container.innerHTML = `
       <div style="font-weight:800;margin-bottom:8px;font-size:0.95rem;color:#be1255;">📝 Catatan Kesepakatan Date Night (${matched.length})</div>
       ${matched
@@ -757,12 +799,18 @@
         )
         .join('')}
     `;
+
+    if (isNew) {
+      if (anchor) anchor.insertAdjacentElement('afterend', container);
+      else document.body.appendChild(container);
+    }
+    return container;
   }
 
   // ===========================================================================
   // PANEL RAPOR GABUNGAN LINTAS BABAK (MASTER 254 SOAL)
   // ===========================================================================
-  function renderCumulativePanel(targetParent) {
+  function renderCumulativePanel(targetParent, placeAfterEl) {
     let store = {};
     try {
       store = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY) || '{}');
@@ -794,9 +842,21 @@
       ? Math.round(deckList.reduce((acc, c) => acc + Number(c.score || 0), 0) / deckList.length)
       : 0;
 
+    const sig = `${latestKey}|${latestPair.p1}|${latestPair.p2}|${answeredCount}|${totalQs}|${avgScore}|${deckList.map((c) => `${c.id}:${c.score}`).join(',')}`;
+
+    if (existing && existing.dataset.hsSig === sig) {
+      if (existing.parentElement !== targetParent) {
+        if (placeAfterEl) placeAfterEl.insertAdjacentElement('afterend', existing);
+        else if (targetParent) targetParent.prepend(existing);
+      }
+      return;
+    }
+
     const panel = existing || document.createElement('div');
     panel.id = 'hs-ext-cumulative';
     panel.className = 'hs-ext-cumulative';
+    panel.dataset.hsSig = sig;
+    panel.dataset.hsLatestKey = latestKey;
     panel.innerHTML = `
       <div class="hs-ext-cum-header">
         <div class="hs-ext-cum-title">📊 Progres Lintas Babak (${escapeHtml(latestPair.p1)} &amp; ${escapeHtml(latestPair.p2)})</div>
@@ -832,7 +892,7 @@
     if (masterBtn) {
       masterBtn.addEventListener('click', () => {
         if (window.app && typeof window.app.openMasterReport === 'function') {
-          window.app.openMasterReport(latestKey);
+          window.app.openMasterReport(panel.dataset.hsLatestKey);
         }
       });
     }
@@ -845,8 +905,9 @@
       }
     });
 
-    if (!existing && targetParent) {
-      targetParent.prepend(panel);
+    if (!existing || panel.parentElement !== targetParent) {
+      if (placeAfterEl) placeAfterEl.insertAdjacentElement('afterend', panel);
+      else if (targetParent) targetParent.prepend(panel);
     }
   }
 
@@ -855,13 +916,14 @@
       const info = getStructuredReportData();
       const diffCount = info.items.filter((i) => i.status === 'redline' || i.status === 'diff').length;
 
-      if (!document.getElementById('hs-ext-report-bar')) {
+      let reportBar = document.getElementById('hs-ext-report-bar');
+      if (!reportBar) {
         const topbar = document.querySelector('#screen-report .report-topbar');
         if (topbar) {
-          const bar = document.createElement('div');
-          bar.id = 'hs-ext-report-bar';
-          bar.className = 'hs-ext-report-bar';
-          bar.innerHTML = `
+          reportBar = document.createElement('div');
+          reportBar.id = 'hs-ext-report-bar';
+          reportBar.className = 'hs-ext-report-bar';
+          reportBar.innerHTML = `
             <button type="button" class="hs-ext-btn hs-ext-btn-datenight" id="hs-btn-datenight">
               💬 Kartu Obrolan Date Night <span class="hs-ext-badge">${diffCount}</span>
             </button>
@@ -869,38 +931,72 @@
               💖 Simpan Kartu Skor (PNG 9:16)
             </button>
           `;
-          topbar.insertAdjacentElement('afterend', bar);
-          bar.querySelector('#hs-btn-datenight').addEventListener('click', openDateNightModal);
-          bar.querySelector('#hs-btn-scorecard').addEventListener('click', downloadScoreCardPng);
+          topbar.insertAdjacentElement('afterend', reportBar);
+          reportBar.querySelector('#hs-btn-datenight').addEventListener('click', openDateNightModal);
+          reportBar.querySelector('#hs-btn-scorecard').addEventListener('click', downloadScoreCardPng);
         }
       } else {
-        const badge = document.querySelector('#hs-btn-datenight .hs-ext-badge');
-        if (badge) badge.textContent = String(diffCount);
+        const badge = reportBar.querySelector('#hs-btn-datenight .hs-ext-badge');
+        if (badge && badge.textContent !== String(diffCount)) {
+          badge.textContent = String(diffCount);
+        }
       }
 
-      const reportBar = document.getElementById('hs-ext-report-bar');
       if (reportBar && reportBar.parentElement) {
-        renderHandoffBanner(reportBar.parentElement);
-        renderPrintableNotesSection();
-        renderCumulativePanel(reportBar.parentElement);
+        const handoffEl = renderHandoffBanner(reportBar.parentElement, reportBar);
+        const notesEl = renderPrintableNotesSection(handoffEl || reportBar);
+        renderCumulativePanel(reportBar.parentElement, notesEl || handoffEl || reportBar);
       }
     } else {
       const homeScreen = document.getElementById('screen-home');
       const decksGrid = document.getElementById('decks-grid');
       if (homeScreen && homeScreen.classList.contains('active') && decksGrid && decksGrid.parentElement) {
-        renderCumulativePanel(decksGrid.parentElement);
+        renderCumulativePanel(decksGrid.parentElement, null);
       }
     }
   }
 
+  function isExtNode(node) {
+    return node instanceof Element && (
+      (node.id && node.id.startsWith('hs-ext-')) ||
+      node.id === 'toast' ||
+      node.classList.contains('hs-ext-modal-backdrop')
+    );
+  }
+
+  function isRelevantMutation(mutations) {
+    return mutations.some((m) => {
+      const el = m.target instanceof Element ? m.target : m.target?.parentElement;
+      if (!el) return false;
+      if (el.closest('#toast, #pdf-print-sheet, .hs-ext-modal-backdrop, #hs-ext-pwa-banner')) return false;
+      if (m.type === 'attributes') {
+        return el.classList.contains('screen') || el.id === 'p1-empathy-btn';
+      }
+      if (el.closest('#hs-ext-handoff-card, #hs-ext-cumulative, #hs-ext-print-notes, #hs-ext-report-bar')) {
+        return false;
+      }
+      const changedNodes = [...m.addedNodes, ...m.removedNodes];
+      if (changedNodes.length > 0 && changedNodes.every(isExtNode)) {
+        return false;
+      }
+      return true;
+    });
+  }
+
   let debounceTimer = null;
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver((mutations) => {
+    if (!isRelevantMutation(mutations)) return;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(syncEnhancementsUI, 160);
   });
 
   window.addEventListener('DOMContentLoaded', () => {
     syncEnhancementsUI();
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class']
+    });
   });
 })();
