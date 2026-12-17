@@ -117,6 +117,20 @@
         </div>
       </div>
 
+      <div class="hs-cards-entry-bar no-print" id="hs-cards-entry-bar">
+        <div class="hs-cards-entry-info">
+          <div class="hs-cards-entry-emoji">🃏</div>
+          <div>
+            <strong>Mode Date Night Cards</strong>
+            <p>Ngobrol santai 1 kartu penuh tanpa skor — bisa filter khusus topik berbeda &amp; intip jawaban lama.</p>
+          </div>
+        </div>
+        <div class="hs-cards-entry-actions">
+          <span class="hs-cards-entry-pill" id="hs-cards-home-diff-pill">254 Kartu Siap Kocok</span>
+          <button type="button" class="btn btn-primary btn-sm" id="hs-cards-open-btn" onclick="window.hsCards &amp;&amp; window.hsCards.open('all')">Buka Kartu</button>
+        </div>
+      </div>
+
       <div class="section-header">
         <div>
           <span class="eyebrow">PILIH TOPIK OBROLAN</span>
@@ -243,6 +257,9 @@
       <div class="report-topbar">
         <button type="button" class="btn btn-ghost btn-sm" onclick="app.goHome()">&larr; Pilih Babak Lain</button>
         <div class="report-export-btns">
+          <button type="button" class="btn btn-secondary btn-sm no-print" id="report-cards-btn" onclick="window.hsCards &amp;&amp; window.hsCards.open('diff')">
+            <span>🃏</span> Kartu Diskusi
+          </button>
           <button type="button" class="btn btn-purple btn-sm hidden" id="p1-empathy-btn" onclick="app.startP1EmpathyRound()">
             🕵️‍♂️ Giliran P1 Tebak Jawaban P2
           </button>
@@ -453,5 +470,6 @@
   <script src="questions.js?v=2.9"></script>
   <script src="app.js?v=2.9"></script>
   <script src="./enhancements.js?v=2.9.1" defer></script>
+  <script src="./cards.js?v=1.0" defer></script>
 </body>
 </html>
