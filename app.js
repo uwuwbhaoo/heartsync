@@ -4,6 +4,7 @@
    ========================================================================== */
 
 const STORAGE_KEY = "heartsync_v2_autosave";
+const SESSIONS_STORAGE_KEY = "heartsync_v2_sessions";
 const MASTER_STORAGE_KEY = "heartsync_master_v28";
 
 const HEART_MASK = [
@@ -231,8 +232,156 @@ function syncReportUrlToBrowser() {
 }
 
 // ---------- Persistence, Longitudinal Pulse & Cross-Device Smart Merge ----------
+function getSessionSlotKey(stateOrSnap) {
+  const id = Number(stateOrSnap?.deckId ?? 1);
+  const mode = stateOrSnap?.passAndPlay ? "pp" : "rm";
+  return `d${id}_${mode}`;
+}
+
+function hasMeaningfulProgress(snap) {
+  if (!snap || !snap.phase || snap.phase === "home") return false;
+  if (snap.phase !== "p1_main") return true;
+  if (Number(snap.qIndex || 0) > 0) return true;
+  return (
+    Object.keys(snap.p1Answers || {}).length > 0 ||
+    Object.keys(snap.p2Answers || {}).length > 0 ||
+    Object.keys(snap.p1Guesses || {}).length > 0 ||
+    Object.keys(snap.p2Guesses || {}).length > 0
+  );
+}
+
+function isUnfinishedDraftWithProgress(snap) {
+  return hasMeaningfulProgress(snap) && snap.phase !== "report";
+}
+
+function readSavedSessions() {
+  try {
+    const rawMap = localStorage.getItem(SESSIONS_STORAGE_KEY);
+    if (rawMap !== null) {
+      const parsed = JSON.parse(rawMap);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    }
+    // Migrasi satu kali dari format single-slot lama
+    const legacyRaw = localStorage.getItem(STORAGE_KEY);
+    const migrated = {};
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      if (hasMeaningfulProgress(legacy)) {
+        const key = getSessionSlotKey(legacy);
+        migrated[key] = { ...legacy, slotKey: key, updatedAt: Date.now() };
+      }
+    }
+    localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(migrated));
+    return migrated;
+  } catch (e) {
+    return {};
+  }
+}
+
+function writeSavedSessions(mapObj) {
+  try {
+    localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(mapObj));
+  } catch (e) {}
+}
+
+function getSortedSavedSessions(mapObj) {
+  const entries = Object.entries(mapObj || {})
+    .filter(([, s]) => hasMeaningfulProgress(s))
+    .map(([k, s]) => ({ key: k, snap: s }))
+    .sort((a, b) => (b.snap.updatedAt || 0) - (a.snap.updatedAt || 0));
+
+  const unfinished = entries.filter((item) => item.snap.phase !== "report");
+  const finished = entries.filter((item) => item.snap.phase === "report");
+  return {
+    unfinished,
+    latestFinished: finished[0] || null,
+    displayList: finished.length > 0 ? [...unfinished, finished[0]] : unfinished,
+    allEntries: entries
+  };
+}
+
+function getDraftProgressSummary(snap) {
+  const deckId = Number(snap?.deckId ?? 1);
+  const totalQ = deckId === 0
+    ? QUESTIONS_DB.length
+    : QUESTIONS_DB.filter((q) => q.deck === deckId).length;
+  const empTotal = Array.isArray(snap?.empathyIds) ? snap.empathyIds.length : 0;
+  const p1 = snap?.p1Name || "Pemain 1";
+  const p2 = snap?.p2Name || "Pemain 2";
+
+  if (snap.phase === "p1_main") {
+    const done = Object.keys(snap.p1Answers || {}).length;
+    return { label: `Giliran ${p1} · ${done}/${totalQ} soal`, shortBadge: `${done}/${totalQ} soal` };
+  }
+  if (snap.phase === "share") {
+    return { label: `Menunggu ${snap.p2Name || "Pemain 2"} membuka link`, shortBadge: "Menunggu P2" };
+  }
+  if (snap.phase === "p2_main") {
+    const done = Object.keys(snap.p2Answers || {}).length;
+    return { label: `Giliran ${p2} · ${done}/${totalQ} soal`, shortBadge: `P2 ${done}/${totalQ}` };
+  }
+  if (snap.phase === "p2_empathy") {
+    const done = Object.keys(snap.p2Guesses || {}).length;
+    return { label: `Tebak balik ${p2}→${p1} · ${done}/${empTotal || "?"} soal`, shortBadge: `Empati ${done}/${empTotal || "?"}` };
+  }
+  if (snap.phase === "p1_empathy") {
+    const done = Object.keys(snap.p1Guesses || {}).length;
+    return { label: `Tebak balik ${p1}→${p2} · ${done}/${empTotal || "?"} soal`, shortBadge: `Empati ${done}/${empTotal || "?"}` };
+  }
+  if (snap.phase === "report") {
+    return { label: "Rapor selesai · Siap dibuka", shortBadge: "Selesai" };
+  }
+  return { label: "Siap dilanjutkan", shortBadge: "Lanjut" };
+}
+
+function showDraftConflictModal(slotKey, snap, onRestart) {
+  const existing = document.getElementById("hs-draft-conflict-backdrop");
+  if (existing) existing.remove();
+
+  const deckMeta = DECKS_META.find((d) => d.id === Number(snap.deckId)) || DECKS_META[0];
+  const stats = getDraftProgressSummary(snap);
+  const modeLabel = snap.passAndPlay ? "Pass & Play" : "2 Perangkat";
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "hs-draft-conflict-backdrop";
+  backdrop.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.58);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;";
+
+  backdrop.innerHTML = `
+    <div style="width:100%;max-width:420px;background:#fff;border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(15,23,42,0.28);border:1px solid #fecdd3;color:#1e293b;">
+      <div style="font-size:28px;margin-bottom:6px;">⏳</div>
+      <h3 style="margin:0 0 6px;font-size:18px;line-height:1.3;">Lanjutkan Progres Babak Ini?</h3>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#475569;">
+        <strong>${escapeHtml(deckMeta.title)}</strong> (${modeLabel}) masih punya progres tersimpan: <strong>${escapeHtml(stats.label)}</strong>.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" id="hs-dc-resume" class="btn btn-primary" style="width:100%;justify-content:center;">Lanjutkan Progres (${escapeHtml(stats.shortBadge)})</button>
+        <button type="button" id="hs-dc-restart" class="btn btn-secondary" style="width:100%;justify-content:center;">Mulai Ulang dari Soal 1</button>
+        <button type="button" id="hs-dc-cancel" class="btn btn-ghost btn-sm" style="width:100%;justify-content:center;">Batal</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+
+  const close = () => backdrop.remove();
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector("#hs-dc-cancel").addEventListener("click", close);
+  backdrop.querySelector("#hs-dc-resume").addEventListener("click", () => {
+    close();
+    window.app.resumeSavedSession(slotKey);
+  });
+  backdrop.querySelector("#hs-dc-restart").addEventListener("click", () => {
+    const sessions = readSavedSessions();
+    delete sessions[slotKey];
+    writeSavedSessions(sessions);
+    close();
+    onRestart();
+  });
+}
+
 function saveAutoProgress() {
   try {
+    const slotKey = getSessionSlotKey(APP_STATE);
     const snap = {
       deckId: APP_STATE.deckId,
       passAndPlay: APP_STATE.passAndPlay,
@@ -245,10 +394,18 @@ function saveAutoProgress() {
       phase: APP_STATE.phase,
       qIndex: APP_STATE.qIndex,
       empathyIndex: APP_STATE.empathyIndex,
-      empathyIds: APP_STATE.empathyIds
+      empathyIds: APP_STATE.empathyIds,
+      slotKey,
+      updatedAt: Date.now()
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
-    updateSavedBannerVisibility();
+
+    if (hasMeaningfulProgress(snap)) {
+      const sessions = readSavedSessions();
+      sessions[slotKey] = snap;
+      writeSavedSessions(sessions);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
+    }
+    updateSavedBannerVisibility(true);
   } catch (e) {}
 }
 
@@ -458,29 +615,132 @@ function mergeMasterStoresInMemory(baseStore, incomingStore) {
   return { merged, mergedPairs, totalQuestions, totalDecks };
 }
 
-function updateSavedBannerVisibility() {
+function syncDeckCardDraftBadges(sessions) {
+  const grid = document.getElementById("decks-grid");
+  if (!grid) return;
+
+  const bestByDeck = {};
+  Object.values(sessions || {}).forEach((s) => {
+    if (!isUnfinishedDraftWithProgress(s)) return;
+    const id = Number(s.deckId);
+    if (!bestByDeck[id] || (s.updatedAt || 0) > (bestByDeck[id].updatedAt || 0)) {
+      bestByDeck[id] = s;
+    }
+  });
+
+  grid.querySelectorAll(".deck-card").forEach((card) => {
+    const m = (card.getAttribute("onclick") || "").match(/startDeck\((\d+)\)/);
+    if (!m) return;
+    const deckId = Number(m[1]);
+    const draft = bestByDeck[deckId];
+    let badge = card.querySelector(".hs-draft-pill");
+    const cta = card.querySelector(".deck-cta");
+
+    if (draft) {
+      const stats = getDraftProgressSummary(draft);
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "hs-draft-pill";
+        badge.style.cssText = "display:inline-flex;align-items:center;gap:4px;margin-top:8px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#fff1f2;color:#be123c;border:1px solid #fecdd3;";
+        const topWrap = card.firstElementChild;
+        if (topWrap && topWrap !== cta) topWrap.appendChild(badge);
+        else card.insertBefore(badge, cta || null);
+      }
+      badge.textContent = `⏳ Belum selesai · ${stats.shortBadge}`;
+      if (cta) cta.innerHTML = "Lanjutkan Babak &rarr;";
+    } else {
+      if (badge) badge.remove();
+      if (cta) cta.innerHTML = "Mulai Babak Ini &rarr;";
+    }
+  });
+}
+
+function updateSavedBannerVisibility(skipDeckBadges = false) {
   const banner = document.getElementById("saved-progress-banner");
   const textEl = document.getElementById("saved-progress-text");
   const topClearBtn = document.getElementById("topbar-clear-btn");
 
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && parsed.phase && parsed.phase !== "home") {
-        if (topClearBtn) topClearBtn.classList.remove("hidden");
-        if (banner && textEl) {
-          const deckMeta = DECKS_META.find(d => d.id === Number(parsed.deckId)) || DECKS_META[0];
-          const names = parsed.p2Name ? `${parsed.p1Name || "P1"} & ${parsed.p2Name}` : (parsed.p1Name || "Pemain 1");
-          textEl.textContent = `Sesi "${deckMeta.title}" (${names}) siap dilanjutkan.`;
-          banner.classList.remove("hidden");
+    const sessions = readSavedSessions();
+    const { unfinished, displayList } = getSortedSavedSessions(sessions);
+    if (!skipDeckBadges) syncDeckCardDraftBadges(sessions);
+
+    if (displayList.length > 0) {
+      if (topClearBtn) topClearBtn.classList.remove("hidden");
+      if (banner) {
+        banner.style.flexDirection = "column";
+        banner.style.alignItems = "stretch";
+        banner.style.gap = "10px";
+
+        const staticActions = banner.querySelector(":scope > .banner-actions");
+        if (staticActions) staticActions.style.display = "none";
+
+        const titleEl = banner.querySelector(".banner-info strong");
+        if (titleEl) {
+          titleEl.textContent = unfinished.length > 1
+            ? `${unfinished.length} progres sesi tersimpan!`
+            : "Progres tersimpan ditemukan!";
         }
-        return;
+        if (textEl) {
+          textEl.textContent = unfinished.length > 1
+            ? "Setiap babak disimpan terpisah — bebas pindah topik tanpa menimpa progres."
+            : (unfinished.length === 1
+                ? "Kamu bisa lanjutkan sesi ini atau mulai babak lain tanpa menghapus progresnya."
+                : "Sesi terakhirmu siap dibuka kembali.");
+        }
+
+        let listEl = document.getElementById("saved-progress-list");
+        if (!listEl) {
+          listEl = document.createElement("div");
+          listEl.id = "saved-progress-list";
+          listEl.style.cssText = "display:flex;flex-direction:column;gap:8px;width:100%;";
+          banner.appendChild(listEl);
+        }
+
+        const rowsHtml = displayList.map(({ key, snap }) => {
+          const safeKey = key.replace(/[^a-z0-9_]/gi, "");
+          const deckMeta = DECKS_META.find((d) => d.id === Number(snap.deckId)) || DECKS_META[0];
+          const names = snap.p2Name ? `${snap.p1Name || "P1"} & ${snap.p2Name}` : (snap.p1Name || "Pemain 1");
+          const stats = getDraftProgressSummary(snap);
+          const modeLabel = snap.passAndPlay ? "Pass & Play" : "2 Perangkat";
+          const isReport = snap.phase === "report";
+          const timeStr = snap.updatedAt
+            ? new Date(snap.updatedAt).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+            : "";
+
+          return `
+            <div class="hs-saved-session-row" data-slot-key="${safeKey}" data-deck-id="${Number(snap.deckId)}" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.92);border:1px solid rgba(225,29,72,0.16);">
+              <div style="min-width:190px;flex:1 1 220px;">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                  <strong style="font-size:13.5px;color:#0f172a;">${isReport ? "✅" : "⏳"} ${escapeHtml(deckMeta.title)}</strong>
+                  <span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#fdf2f8;color:#be185d;border:1px solid #fbcfe8;">${modeLabel}</span>
+                </div>
+                <div style="font-size:12px;color:#475569;margin-top:2px;">${escapeHtml(names)} · ${escapeHtml(stats.label)}${timeStr ? " · " + escapeHtml(timeStr) : ""}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="app.resumeSavedSession('${safeKey}')">${isReport ? "Buka Rapor" : "Lanjutkan"}</button>
+                <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" onclick="app.clearSavedSession(false, '${safeKey}')">Hapus</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        const clearAllRow = displayList.length > 1
+          ? `<div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" onclick="app.clearSavedSession(false, '__ALL__')">Hapus Semua Sesi (${displayList.length})</button></div>`
+          : "";
+
+        listEl.innerHTML = rowsHtml + clearAllRow;
+        banner.classList.remove("hidden");
       }
+      return;
     }
   } catch (e) {}
 
-  if (banner) banner.classList.add("hidden");
+  if (banner) {
+    const listEl = document.getElementById("saved-progress-list");
+    if (listEl) listEl.innerHTML = "";
+    banner.classList.add("hidden");
+  }
   if (topClearBtn) topClearBtn.classList.add("hidden");
 }
 
@@ -2600,11 +2860,22 @@ const app = {
     showToast("💌 Sesi pasangan berhasil dimuat!");
   },
 
-  startDeck(deckId) {
+  startDeck(deckId, forceRestart = false) {
     const p1 = document.getElementById("p1-name-input").value.trim() || "Pemain 1";
     const passPlay = document.getElementById("pass-and-play-toggle").checked;
+    const targetDeckId = Number(deckId);
 
-    APP_STATE.deckId = Number(deckId);
+    if (!forceRestart) {
+      const slotKey = getSessionSlotKey({ deckId: targetDeckId, passAndPlay: passPlay });
+      const sessions = readSavedSessions();
+      const existing = sessions[slotKey];
+      if (isUnfinishedDraftWithProgress(existing)) {
+        showDraftConflictModal(slotKey, existing, () => this.startDeck(targetDeckId, true));
+        return;
+      }
+    }
+
+    APP_STATE.deckId = targetDeckId;
     APP_STATE.isMasterView = false;
     APP_STATE.p1Name = p1;
     APP_STATE.p2Name = passPlay ? "Pemain 2" : "";
@@ -2745,13 +3016,27 @@ const app = {
     if (APP_STATE.lastEval) renderComparisonList(APP_STATE.lastEval, filterType);
   },
 
-  resumeSavedSession() {
+  resumeSavedSession(slotKey = null) {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return;
-      const parsed = JSON.parse(saved);
-      Object.assign(APP_STATE, parsed);
+      const sessions = readSavedSessions();
+      let chosen = slotKey ? sessions[slotKey] : null;
+      if (!chosen) {
+        const { displayList } = getSortedSavedSessions(sessions);
+        chosen = displayList[0]?.snap || null;
+      }
+      if (!chosen) return;
+
+      const cleanSnap = { ...chosen };
+      delete cleanSnap.slotKey;
+      delete cleanSnap.updatedAt;
+      Object.assign(APP_STATE, cleanSnap);
       APP_STATE.isMasterView = false;
+
+      const p1Inp = document.getElementById("p1-name-input");
+      if (p1Inp && APP_STATE.p1Name) p1Inp.value = APP_STATE.p1Name;
+      const ppToggle = document.getElementById("pass-and-play-toggle");
+      if (ppToggle && typeof APP_STATE.passAndPlay === "boolean") ppToggle.checked = APP_STATE.passAndPlay;
+
       if (APP_STATE.phase === "report") {
         renderFullReport();
         switchScreen("screen-report");
@@ -2764,13 +3049,55 @@ const app = {
     } catch (e) {}
   },
 
-  clearSavedSession(skipConfirm = false) {
+  clearSavedSession(skipConfirm = false, targetKey = null) {
+    const onHome = Boolean(document.getElementById("screen-home")?.classList.contains("active"));
+    const effectiveTarget = targetKey
+      ? targetKey
+      : (!skipConfirm && !onHome ? getSessionSlotKey(APP_STATE) : "__ALL__");
+
+    if (effectiveTarget !== "__ALL__") {
+      const sessions = readSavedSessions();
+      const targetSnap = sessions[effectiveTarget];
+      if (!skipConfirm) {
+        const deckTitle = (DECKS_META.find((d) => d.id === Number(targetSnap?.deckId)) || DECKS_META[0]).title;
+        const ok = confirm(`Hapus progres sesi "${deckTitle}"? Progres babak lain tetap aman.`);
+        if (!ok) return;
+      }
+
+      delete sessions[effectiveTarget];
+      writeSavedSessions(sessions);
+
+      const { allEntries } = getSortedSavedSessions(sessions);
+      try {
+        if (allEntries.length === 0) localStorage.removeItem(STORAGE_KEY);
+        else localStorage.setItem(STORAGE_KEY, JSON.stringify(allEntries[0].snap));
+      } catch (e) {}
+
+      const matchesActive = getSessionSlotKey(APP_STATE) === effectiveTarget;
+      if (matchesActive || !onHome) {
+        APP_STATE.p1Answers = {};
+        APP_STATE.p2Answers = {};
+        APP_STATE.p1Guesses = {};
+        APP_STATE.p2Guesses = {};
+        APP_STATE.phase = "home";
+        APP_STATE.qIndex = 0;
+        APP_STATE.empathyIndex = 0;
+        APP_STATE.empathyIds = [];
+        if (!onHome) switchScreen("screen-home");
+      }
+
+      updateSavedBannerVisibility();
+      showToast("🗑️ Sesi babak dihapus.");
+      return;
+    }
+
     if (!skipConfirm) {
-      const ok = confirm("Yakin ingin menghapus seluruh progres dan jawaban tersimpan di browser ini?");
+      const ok = confirm("Yakin ingin menghapus seluruh progres sesi yang tersimpan di browser ini?");
       if (!ok) return;
     }
     try {
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(SESSIONS_STORAGE_KEY, "{}");
     } catch (e) {}
 
     Object.assign(APP_STATE, {
