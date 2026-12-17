@@ -8,7 +8,7 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=2.9').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=2.9.1').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     });
@@ -791,14 +791,10 @@
       ctx.fillText(st.label, startX + boxW / 2, boxY + 186);
     });
 
-    drawHeart(ctx, 540, 1545, 34, '#f43f5e', 0);
+    drawHeart(ctx, 540, 1575, 34, '#f43f5e', 0);
     ctx.fillStyle = '#9d174d';
-    ctx.font = '700 27px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Made with Love • HeartSync Couple Quiz', 540, 1626);
-
-    ctx.fillStyle = '#be185d';
-    ctx.font = '800 29px system-ui, -apple-system, sans-serif';
-    ctx.fillText('uwuwbhaoo.github.io/heartsync', 540, 1678);
+    ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Made with Love \u2022 HeartSync Couple Quiz', 540, 1662);
 
     const safeP1 = info.p1.replace(/[^a-zA-Z0-9]/g, '') || 'P1';
     const safeP2 = info.p2.replace(/[^a-zA-Z0-9]/g, '') || 'P2';
