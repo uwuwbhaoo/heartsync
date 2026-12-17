@@ -127,7 +127,7 @@
         </div>
         <div class="hs-cards-entry-actions">
           <span class="hs-cards-entry-pill" id="hs-cards-home-diff-pill">254 Kartu Siap Kocok</span>
-          <button type="button" class="btn btn-primary btn-sm" id="hs-cards-open-btn" onclick="window.hsCards &amp;&amp; window.hsCards.open('all')">Buka Kartu</button>
+          <button type="button" class="btn btn-primary btn-sm" id="hs-cards-open-btn" onclick="window.hsCards?.open('all')">Buka Kartu</button>
         </div>
       </div>
 
@@ -257,7 +257,7 @@
       <div class="report-topbar">
         <button type="button" class="btn btn-ghost btn-sm" onclick="app.goHome()">&larr; Pilih Babak Lain</button>
         <div class="report-export-btns">
-          <button type="button" class="btn btn-secondary btn-sm no-print" id="report-cards-btn" onclick="window.hsCards &amp;&amp; window.hsCards.open('diff')">
+          <button type="button" class="btn btn-secondary btn-sm no-print" id="report-cards-btn" onclick="window.hsCards?.open('diff')">
             <span>🃏</span> Kartu Diskusi
           </button>
           <button type="button" class="btn btn-purple btn-sm hidden" id="p1-empathy-btn" onclick="app.startP1EmpathyRound()">
